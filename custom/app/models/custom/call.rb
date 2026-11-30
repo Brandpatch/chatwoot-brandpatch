@@ -204,6 +204,19 @@ module Custom
       with_lock { update!(meta: meta.merge('ai' => (meta['ai'] || {}).merge(attrs.stringify_keys))) }
     end
 
+    # True only for the first report of the call: the voice server sends the same
+    # one again when it does not get the answer. The result is kept right away
+    # because ai_return reads it to tell a call the AI passed to a person from one
+    # that failed, and it can run before the job that stores the rest.
+    def claim_ai_report!(result)
+      with_lock do
+        next false if meta.dig('ai', 'report_received_at')
+
+        update!(meta: meta.merge('ai' => meta['ai'].merge('report_received_at' => Time.current.iso8601, 'resultado' => result)))
+        true
+      end
+    end
+
     # The row-level twin of ANSWERED_SQL, for a record already in memory. Kept
     # next to it on purpose: a scope filters with the SQL and anything holding
     # a call asks this, so the two have to say the same thing.

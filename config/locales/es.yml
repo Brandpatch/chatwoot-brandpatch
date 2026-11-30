@@ -281,6 +281,19 @@ es:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
       language_menu_hangup_note: 'El cliente colgó durante el menú de idioma antes de ser atendido. Devolver la llamada.'
+      ai_report:
+        title: 'Atendió la IA. Resultado: %{result}.'
+        reason: 'Motivo: %{reason}'
+        summary: 'Resumen: %{summary}'
+        result:
+          resuelta: 'resuelta por la IA'
+          traspasada: 'pasó la llamada a una persona'
+          colgo_cliente: 'el cliente colgó'
+          error: 'la IA falló'
+        speaker:
+          cliente: 'Cliente'
+          ia: 'IA'
+        cut: '(interrumpida)'
     messages:
       instagram_story_content: '%{story_sender} te mencionó en la historia: '
       instagram_deleted_story_content: Esta historia ya no está disponible.

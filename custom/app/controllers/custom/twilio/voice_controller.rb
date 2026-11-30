@@ -228,11 +228,12 @@ module Custom
       end
 
       # The report of the AI says it asked for a person, and it travels ahead of
-      # this request when the server could send it. Without one the server was
-      # gone, and the call comes back as failed. The report can still arrive
-      # after this and correct it.
+      # this request when the server could send it. Without one, or with one that
+      # says it failed, the call comes back as failed. A report that arrives after
+      # this corrects it (Custom::Voice::AiReportJob).
       def return_call_to_agents!(call)
-        call.merge_ai!(status: call.meta.dig('ai', 'report_received_at') ? 'transferred' : 'failed', returned_at: Time.current.iso8601)
+        status = call.meta.dig('ai', 'resultado') == 'traspasada' ? 'transferred' : 'failed'
+        call.merge_ai!(status: status, returned_at: Time.current.iso8601)
         Custom::Voice::InboundCallBuilder.continue_routing!(call)
         render xml: conference_twiml(call)
       end
@@ -262,7 +263,8 @@ module Custom
           response.connect(action: ai_return_url) do |connect|
             connect.stream(url: ENV.fetch('VOICE_AI_STREAM_URL')) do |stream|
               { from: params[:From], to: params[:To], channel: inbox_channel.whatsapp? ? 'whatsapp' : 'normal',
-                token: ai_stream_token(call) }.each { |name, value| stream.parameter(name: name, value: value) }
+                token: ai_stream_token(call), report_url: Rails.application.routes.url_helpers.custom_voice_ai_report_url }
+                .each { |name, value| stream.parameter(name: name, value: value) }
             end
           end
         end.to_s
