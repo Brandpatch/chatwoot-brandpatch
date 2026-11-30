@@ -78,6 +78,27 @@ module Custom
         finish_language_menu!(call, 'es')
       end
 
+      # Twilio asks for the action of the <Connect> whenever the part with the
+      # voice AI ends, and the status of the call says how:
+      #
+      # - completed: the AI said goodbye and hung up, or the caller hung up on it.
+      #   Nobody is left to ring, so the call is closed here. Who hung up is the
+      #   report's to say, not this request's.
+      # - anything else: the AI passed the call to a person, or the voice server
+      #   failed and closed the stream. The caller is still on the line and
+      #   already chose Spanish, so the call is offered to the agents like any
+      #   incoming one, with no menu.
+      #
+      # A call that was never sent to the AI has no business here: that is a
+      # broken setup, not a call to invent.
+      def ai_return
+        call = inbox_calls.find_by!(provider_call_id: twilio_call_sid)
+        raise ArgumentError, "Call #{call.id} was not sent to the AI" unless call.ai?
+        return finish_ai_call!(call) if params[:CallStatus] == 'completed'
+
+        return_call_to_agents!(call)
+      end
+
       def conference_status
         event = mapped_conference_event
         if event.nil?
@@ -195,6 +216,23 @@ module Custom
         call.update!(language: language)
         return render xml: ai_twiml(call) if language == 'es' && inbox.channel.ai_takes?(call.contact)
 
+        Custom::Voice::InboundCallBuilder.continue_routing!(call)
+        render xml: conference_twiml(call)
+      end
+
+      def finish_ai_call!(call)
+        call.merge_ai!(status: 'ended', ended_at: Time.current.iso8601)
+        Custom::Voice::CallStatus::Manager.new(call: call)
+                                          .process_status_update('completed', duration: [Time.current.to_i - call.initiated_at.to_i, 0].max)
+        head :no_content
+      end
+
+      # The report of the AI says it asked for a person, and it travels ahead of
+      # this request when the server could send it. Without one the server was
+      # gone, and the call comes back as failed. The report can still arrive
+      # after this and correct it.
+      def return_call_to_agents!(call)
+        call.merge_ai!(status: call.meta.dig('ai', 'report_received_at') ? 'transferred' : 'failed', returned_at: Time.current.iso8601)
         Custom::Voice::InboundCallBuilder.continue_routing!(call)
         render xml: conference_twiml(call)
       end
