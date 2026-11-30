@@ -34,6 +34,7 @@ export default {
       maxWaitSeconds: this.inbox.max_wait_seconds || 300,
       voiceLanguageMenuEnabled: this.inbox.voice_language_menu_enabled || false,
       voiceCallerId: this.inbox.voice_caller_id || '',
+      voiceAiPercent: this.inbox.voice_ai_percent || 0,
       callerIdChoices: [],
       isLoadingCallerIds: false,
       callerIdsLoadFailed: false,
@@ -142,6 +143,9 @@ export default {
     'inbox.voice_caller_id'(val) {
       this.voiceCallerId = val || '';
     },
+    'inbox.voice_ai_percent'(val) {
+      this.voiceAiPercent = val || 0;
+    },
   },
   mounted() {
     if (this.inbox.voice_enabled && !this.isWhatsApp) this.loadCallerIds();
@@ -183,6 +187,7 @@ export default {
           ring_timeout_seconds: Number(this.ringTimeoutSeconds) || 30,
           max_wait_seconds: Number(this.maxWaitSeconds) || 300,
           voice_language_menu_enabled: this.voiceLanguageMenuEnabled,
+          voice_ai_percent: Number(this.voiceAiPercent) || 0,
         };
 
         if (!this.isWhatsApp) {
@@ -311,6 +316,22 @@ export default {
           $t('INBOX_MGMT.VOICE_CONFIGURATION.LANGUAGE_MENU.DESCRIPTION')
         "
       />
+      <SettingsFieldSection
+        :label="$t('INBOX_MGMT.VOICE_CONFIGURATION.VOICE_AI_PERCENT.LABEL')"
+        :help-text="
+          $t('INBOX_MGMT.VOICE_CONFIGURATION.VOICE_AI_PERCENT.DESCRIPTION')
+        "
+      >
+        <NextInput
+          v-model="voiceAiPercent"
+          type="number"
+          min="0"
+          max="100"
+          :placeholder="
+            $t('INBOX_MGMT.VOICE_CONFIGURATION.VOICE_AI_PERCENT.PLACEHOLDER')
+          "
+        />
+      </SettingsFieldSection>
       <SettingsFieldSection
         :label="$t('INBOX_MGMT.VOICE_CONFIGURATION.RING_TIMEOUT.LABEL')"
         :help-text="

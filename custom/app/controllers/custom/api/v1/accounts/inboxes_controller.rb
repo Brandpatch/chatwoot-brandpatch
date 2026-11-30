@@ -8,10 +8,11 @@ module Custom
           def get_channel_attributes(channel_type)
             attrs = super
             if channel_type == 'Channel::TwilioSms' && @inbox&.channel&.medium == 'sms'
-              attrs += [:ring_timeout_seconds, :max_wait_seconds, :voice_language_menu_enabled, :voice_caller_id]
+              attrs += [:ring_timeout_seconds, :max_wait_seconds, :voice_language_menu_enabled, :voice_caller_id, :voice_ai_percent]
             elsif channel_type == 'Channel::TwilioSms' && @inbox&.channel&.medium == 'whatsapp'
               # Enterprise only opens voice_enabled and the API key to SMS inboxes. No caller id: WhatsApp cannot dial out from a +1 sender.
-              attrs += [:voice_enabled, :api_key_sid, :api_key_secret, :ring_timeout_seconds, :max_wait_seconds, :voice_language_menu_enabled]
+              attrs += [:voice_enabled, :api_key_sid, :api_key_secret, :ring_timeout_seconds, :max_wait_seconds, :voice_language_menu_enabled,
+                        :voice_ai_percent]
             end
             attrs
           end
