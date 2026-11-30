@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - develop
+      - release/voz-ia
 
 jobs:
   build-and-push:
