@@ -78,6 +78,7 @@ es:
       failed: Registro fallido
     voice:
       call_already_accepted: '%{agent_name} ya está gestionando la llamada.'
+      call_with_ai: 'La IA está atendiendo esta llamada. Le sonará a un agente si quien llama pide una persona.'
     assignment_policy:
       not_found: Assignment policy not found
     attachments:

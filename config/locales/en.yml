@@ -95,6 +95,7 @@ en:
     voice:
       call_already_accepted: '%{agent_name} is already handling the call.'
       call_already_ended: 'This call has already ended.'
+      call_with_ai: 'The AI is answering this call. It will ring an agent if the caller asks for a person.'
     assignment_policy:
       not_found: Assignment policy not found
     attachments:

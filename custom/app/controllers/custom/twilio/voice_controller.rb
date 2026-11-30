@@ -47,6 +47,7 @@ module Custom
         call = resolve_call
         return render xml: hangup_twiml if call.nil? || joining_a_dead_call?(call)
         return render xml: language_menu_twiml(attempt: 1) if show_language_menu?(call)
+        return render xml: route_deferred_call(call) if deferred_without_menu?(call)
 
         render xml: conference_twiml(call)
       end
@@ -192,8 +193,49 @@ module Custom
 
       def finish_language_menu!(call, language)
         call.update!(language: language)
+        return render xml: ai_twiml(call) if language == 'es' && inbox.channel.ai_takes?(call.contact)
+
         Custom::Voice::InboundCallBuilder.continue_routing!(call)
         render xml: conference_twiml(call)
+      end
+
+      # An inbox with no menu still defers the routing of its calls when it has
+      # a share for the AI, because who the customer is only known once the call
+      # exists. This is the decision the menu's digit would have been.
+      def route_deferred_call(call)
+        return ai_twiml(call) if call.ai? || inbox.channel.ai_takes?(call.contact)
+
+        Custom::Voice::InboundCallBuilder.continue_routing!(call)
+        conference_twiml(call)
+      end
+
+      # The call goes to the voice server and nobody rings: it keeps
+      # routing_deferred, which the router and the queue already leave alone.
+      # Twilio asks for the action when the server closes the stream, however
+      # that happens, and ai_return decides there what comes next. The Stream
+      # carries what the server needs and nothing about the customer beyond the
+      # numbers Twilio already sends it; the token proves the stream is for this
+      # call, signed with this account's auth token.
+      def ai_twiml(call)
+        call.update!(language: 'es')
+        call.merge_ai!(status: 'active', started_at: Time.current.iso8601) unless call.ai?
+
+        ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          response.connect(action: ai_return_url) do |connect|
+            connect.stream(url: ENV.fetch('VOICE_AI_STREAM_URL')) do |stream|
+              { from: params[:From], to: params[:To], channel: inbox_channel.whatsapp? ? 'whatsapp' : 'normal',
+                token: ai_stream_token(call) }.each { |name, value| stream.parameter(name: name, value: value) }
+            end
+          end
+        end.to_s
+      end
+
+      def ai_stream_token(call)
+        Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', inbox_channel.auth_token, "voice-stream:#{call.provider_call_id}"), padding: false)
+      end
+
+      def ai_return_url
+        Rails.application.routes.url_helpers.custom_twilio_voice_ai_return_url(phone: inbox_channel.voice_webhook_key)
       end
 
       # Explicit agent_leg?/incoming? checks rather than trusting
@@ -207,7 +249,15 @@ module Custom
         return false if agent_leg?(twilio_from)
         return false unless call.incoming?
 
-        call.routing_deferred?
+        call.routing_deferred? && inbox.channel.voice_language_menu_enabled?
+      end
+
+      # What is left deferred once the menu is ruled out: a call on an inbox
+      # with no menu that is waiting to be told whether the AI takes it.
+      def deferred_without_menu?(call)
+        return false if agent_leg?(twilio_from)
+
+        call.incoming? && call.routing_deferred?
       end
 
       def resolve_call
@@ -219,7 +269,7 @@ module Custom
             inbox: inbox,
             call_sid: twilio_call_sid,
             caller: { source_ids: [twilio_from], contact_attributes: caller_contact_attributes },
-            defer_routing: inbox.channel.voice_language_menu_enabled?
+            defer_routing: inbox.channel.voice_language_menu_enabled? || inbox.channel.voice_ai_percent.positive?
           )
         when 'outbound-api', 'outbound-dial'
           sync_outbound_leg(call_sid: twilio_call_sid, direction: twilio_direction)
