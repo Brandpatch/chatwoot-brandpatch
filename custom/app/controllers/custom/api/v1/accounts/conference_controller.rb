@@ -8,6 +8,7 @@ module Custom
           before_action :set_voice_inbox_for_conference
           rescue_from CustomExceptions::CallAlreadyAccepted, with: :render_call_conflict
           rescue_from CustomExceptions::CallAlreadyEnded, with: :render_call_conflict
+          rescue_from CustomExceptions::CallWithAi, with: :render_call_conflict
 
           def token
             render json: Custom::Voice::Provider::Twilio::TokenService.new(

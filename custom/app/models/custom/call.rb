@@ -189,6 +189,21 @@ module Custom
     # pickup query for good instead of just while this call is in the menu.
     def routing_deferred? = ActiveModel::Type::Boolean.new.cast(routing_deferred)
 
+    # The part of the call that the voice AI answers (COM-1692) lives in
+    # meta['ai']. Its status is 'active' while the AI has the call, 'transferred'
+    # or 'failed' once the call went back to the agents (the AI asked for a person,
+    # or the voice server did not report and was gone), and 'ended' when the call
+    # finished with the AI. A call with the AI stays routing_deferred, so the
+    # router and the queue leave it alone, exactly as they do in the language menu.
+    def ai? = meta['ai'].present?
+    def ai_active? = meta.dig('ai', 'status') == 'active'
+
+    # Written under the row lock so the keys of the AI never overwrite each
+    # other: the return from the AI and its report come from different requests.
+    def merge_ai!(attrs)
+      with_lock { update!(meta: meta.merge('ai' => (meta['ai'] || {}).merge(attrs.stringify_keys))) }
+    end
+
     # The row-level twin of ANSWERED_SQL, for a record already in memory. Kept
     # next to it on purpose: a scope filters with the SQL and anything holding
     # a call asks this, so the two have to say the same thing.
