@@ -690,6 +690,11 @@
         "LABEL": "Ask caller's language",
         "DESCRIPTION": "Play a short menu before ringing agents, asking the caller to choose Spanish or English. The call is then routed to agents who speak that language."
       },
+      "VOICE_AI_PERCENT": {
+        "LABEL": "Spanish calls answered by the AI (%)",
+        "DESCRIPTION": "Share of the Spanish calls that the voice AI answers instead of ringing agents: 0 turns it off, 100 sends all of them. It only applies to callers who press 1 in the language menu, or to every caller if this inbox has no menu. The same customer always lands on the same side, and raising the percentage only adds customers.",
+        "PLACEHOLDER": "0"
+      },
       "RING_TIMEOUT": {
         "LABEL": "Ring timeout (seconds)",
         "DESCRIPTION": "How long a call rings for each agent before escalating to the next available agent. Default: 30 seconds.",

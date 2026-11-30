@@ -8,6 +8,7 @@ module Custom
 
       def self.prepended(base)
         base.validate :voice_caller_id_must_be_available, if: :will_save_change_to_provider_config?
+        base.validate :voice_ai_percent_must_be_valid, if: :will_save_change_to_provider_config?
       end
 
       def ring_timeout_seconds
@@ -39,6 +40,30 @@ module Custom
         self.provider_config = (provider_config || {}).merge(
           'voice_language_menu_enabled' => ActiveModel::Type::Boolean.new.cast(value)
         )
+      end
+
+      # [brandpatch] The share of the Spanish calls of this inbox that the voice
+      # AI answers, from 0 (off, the default) to 100. Saved like the other voice
+      # settings, in provider_config.
+      def voice_ai_percent
+        provider_config['voice_ai_percent'].to_i
+      end
+
+      def voice_ai_percent=(value)
+        self.provider_config = (provider_config || {}).merge('voice_ai_percent' => value.to_i)
+      end
+
+      # Whether the AI answers this customer's calls. The same customer always
+      # lands on the same side, and raising the share only adds customers: the
+      # ones already in stay in. Same arithmetic as the chat agent's `inShare`
+      # (first 4 bytes of a SHA-256, big endian, modulo 100), with a key of its
+      # own so that the voice and chat shares are chosen independently.
+      def ai_takes?(contact)
+        percent = voice_ai_percent
+        return false unless percent.positive?
+        return true if percent >= 100
+
+        Digest::SHA256.digest("voice-ai:#{account_id}:#{contact.id}").unpack1('N') % 100 < percent
       end
 
       # [brandpatch] The number the customer sees when an agent calls out from
@@ -99,6 +124,20 @@ module Custom
         errors.add(:base, 'The outgoing number is not this inbox number or a caller ID verified in its Twilio account')
       rescue ::Twilio::REST::TwilioError
         errors.add(:base, 'The outgoing number could not be checked against Twilio. Please try again.')
+      end
+
+      # Only a share that is being changed now is checked, so an inbox that
+      # already has one can still be edited if the installation loses the voice
+      # AI variables. A share above 0 cannot be saved without them: the calls
+      # would be sent nowhere.
+      def voice_ai_percent_must_be_valid
+        return if voice_ai_percent == (provider_config_was || {})['voice_ai_percent'].to_i
+
+        if !voice_ai_percent.between?(0, 100)
+          errors.add(:base, 'The share of calls answered by the AI must be between 0 and 100')
+        elsif voice_ai_percent.positive? && %w[VOICE_AI_STREAM_URL VOICE_AI_SHARED_SECRET].any? { |name| ENV[name].blank? }
+          errors.add(:base, 'The voice AI server is not configured on this installation')
+        end
       end
 
       def provision_twiml_app
