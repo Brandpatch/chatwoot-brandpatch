@@ -5,7 +5,6 @@ on:
     branches:
       - develop
       - release/voz-ia
-      - feature/com-1742-voice-ai-report
 
 jobs:
   build-and-push:
