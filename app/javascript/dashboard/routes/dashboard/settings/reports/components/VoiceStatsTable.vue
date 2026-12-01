@@ -88,6 +88,10 @@ const SECTION_COLUMNS = {
       ['unattendedCalls', 'UNATTENDED', 'count'],
       ['avgTimeToAnswer', 'TIME_TO_ANSWER', 'seconds'],
       ['callMinutes', 'MINUTES', 'minutes'],
+      ['aiResolvedCalls', 'AI_RESOLVED', 'count'],
+      ['aiHandedOffCalls', 'AI_HANDED_OFF', 'count'],
+      ['aiResolutionRate', 'AI_RESOLUTION_RATE', 'percent'],
+      ['aiMinutes', 'AI_MINUTES', 'minutes'],
     ],
   },
   outbound: {
@@ -247,7 +251,7 @@ const table = useVueTable({
 </script>
 
 <template>
-  <div class="flex flex-col flex-1">
+  <div class="flex flex-col flex-1 min-w-0">
     <Table :table="table" />
     <!-- Three sections share the page, so the pager only earns its space once
          a list is actually longer than a page. -->

@@ -569,7 +569,11 @@
       "OUTBOUND_MINUTES": "Outbound minutes",
       "AVG_OUTBOUND": "Avg. outbound call",
       "NOTES": "Notes",
-      "RESOLVED": "Resolved"
+      "RESOLVED": "Resolved",
+      "AI_RESOLVED": "Resolved by the AI",
+      "AI_HANDED_OFF": "Handed off by the AI",
+      "AI_RESOLUTION_RATE": "AI resolution rate",
+      "AI_MINUTES": "Minutes with the AI"
     },
     "SUMMARY": {
       "RECEIVED": {
@@ -582,7 +586,7 @@
       },
       "UNATTENDED": {
         "LABEL": "Unattended",
-        "TOOLTIP": "Inbound calls that ended with no agent on them: timed out, declined, or the caller gave up."
+        "TOOLTIP": "Inbound calls that ended with no agent and no AI on them: timed out, declined, or the caller gave up. A call the AI resolved on its own is not counted here — see Resolved by the AI."
       },
       "RESPONSE_RATE": {
         "LABEL": "Response rate",
@@ -595,6 +599,22 @@
       "MINUTES": {
         "LABEL": "Minutes on calls",
         "TOOLTIP": "Total talk time across answered calls."
+      },
+      "AI_RESOLVED": {
+        "LABEL": "Resolved by the AI",
+        "TOOLTIP": "Inbound calls the voice AI ended on its own, without handing them to a person."
+      },
+      "AI_HANDED_OFF": {
+        "LABEL": "Handed off by the AI",
+        "TOOLTIP": "Inbound calls the voice AI passed to a person, whether or not one answered."
+      },
+      "AI_RESOLUTION_RATE": {
+        "LABEL": "AI resolution rate",
+        "TOOLTIP": "Calls the AI resolved on its own out of every call it took, resolved or handed off."
+      },
+      "AI_MINUTES": {
+        "LABEL": "Minutes with the AI",
+        "TOOLTIP": "Total time the voice AI spent on calls, as it reported it, resolved or handed off."
       }
     },
     "SECTIONS": {

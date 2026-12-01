@@ -249,6 +249,10 @@ en:
       avg_outbound_duration: Avg outgoing call (seconds)
       notes: Private notes
       resolved_conversations: Resolved conversations
+      ai_resolved_calls: Resolved by the AI
+      ai_handed_off_calls: Handed off by the AI
+      ai_resolution_rate: AI resolution rate
+      ai_minutes: Minutes with the AI
     voice_calls_csv:
       started_at: Date and time
       kind: Type
@@ -263,6 +267,12 @@ en:
       language: Language
       missed_reason: Reason
       conversation_url: Conversation link
+      ai_handled: Answered by the AI
+      ai_handled_yes: 'Yes'
+      ai_handled_no: 'No'
+      ai_resultado: AI outcome
+      ai_motivo: Handoff reason
+      ai_seconds: Seconds with the AI
       missed_reasons:
         no_agents_available: No agents available
         agent_no_answer: Agent did not answer
@@ -276,6 +286,13 @@ en:
         missed: Missed
         no_reply: No reply
         failed: Failed
+        with_ai: With the AI
+        ai_resolved: Resolved by the AI
+      ai_resultados:
+        resuelta: Resolved
+        traspasada: Handed off to a person
+        colgo_cliente: Caller hung up
+        error: Error
       directions:
         incoming: Incoming
         outgoing: Outgoing

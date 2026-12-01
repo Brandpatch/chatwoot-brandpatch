@@ -4,6 +4,17 @@ module Custom
   class CallFinder
     RESULTS_PER_PAGE = 25
 
+    # 'active' is a call the AI currently has; 'ended' with no agent is one it
+    # resolved on its own. Read as ai_status directly rather than recomputing
+    # Custom::Call.kind_for in SQL — the same approach filter_by_attendance
+    # takes with .answered/.unanswered instead of reimplementing display_kind.
+    AI_STATUS_FILTERS = {
+      'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
+      'ai_resolved' => lambda { |scope|
+        scope.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil)
+      }
+    }.freeze
+
     def initialize(current_user, current_account, params)
       @current_user = current_user
       @current_account = current_account
@@ -29,6 +40,7 @@ module Custom
         filter_by_inbox
         filter_by_agent
         filter_by_date_range
+        filter_by_ai_status
         @calls
       end
     end
@@ -91,11 +103,24 @@ module Custom
     # while it rings lands on 'completed' with nobody on it. Only terminal calls
     # can be judged, since a ringing one has not failed to be attended yet.
     # Shares Custom::Call's definition so this list and the reports agree.
+    #
+    # A call the AI resolved on its own has no agent either, so .unanswered
+    # alone would put it on the Missed tab — it is excluded here the same way
+    # Custom::Voice::CallStatsBuilder#unattended_calls excludes it.
     def filter_by_attendance
       return if @params[:attended].blank?
 
       @calls = @calls.where(status: Custom::Call::TERMINAL_STATUSES)
-      @calls = ActiveModel::Type::Boolean.new.cast(@params[:attended]) ? @calls.answered : @calls.unanswered
+      @calls = if ActiveModel::Type::Boolean.new.cast(@params[:attended])
+                 @calls.answered
+               else
+                 @calls.unanswered.where.not("calls.meta->'ai'->>'status' = 'ended'")
+               end
+    end
+
+    def filter_by_ai_status
+      filter = AI_STATUS_FILTERS[@params[:ai_status]]
+      @calls = filter.call(@calls) if filter
     end
 
     def filter_by_direction

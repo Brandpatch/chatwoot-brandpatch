@@ -18,12 +18,14 @@ module Custom
       include Enumerable
 
       Row = Struct.new(:created_at, :kind, :direction, :from_number, :to_number, :contact_name, :agent_name,
-                       :duration_seconds, :inbox_name, :conversation_id, :language, :missed_reason)
+                       :duration_seconds, :inbox_name, :conversation_id, :language, :missed_reason,
+                       :ai_handled, :ai_resultado, :ai_motivo, :ai_seconds)
 
       CALL_COLUMNS = [:id, :created_at, :status, :direction, :duration_seconds, :accepted_by_agent_id,
                       :inbox_id, :conversation_id, :contact_id, Arel.sql("calls.meta->>'language'"),
                       Arel.sql("calls.meta->>'caller_id'"), Arel.sql("calls.meta->>'routing_deferred'"),
-                      Arel.sql("calls.meta->'ai'->>'status'")].freeze
+                      Arel.sql("calls.meta->'ai'->>'status'"), Arel.sql("calls.meta->'ai'->>'resultado'"),
+                      Arel.sql("calls.meta->'ai'->>'motivo'"), Arel.sql("calls.meta->'ai'->>'segundos'")].freeze
 
       def initialize(calls, batch_size:)
         @calls = calls
@@ -54,7 +56,8 @@ module Custom
         turns = turns_of_missed(calls)
         load_agent_names(calls.filter_map { |call| call[5] } + turns.values.flatten(1).map { |turn| turn[1] })
 
-        calls.map do |id, created_at, status, direction, duration, agent_id, inbox_id, conversation_id, contact_id, language, caller_id, routing_deferred, ai_status|
+        calls.map do |id, created_at, status, direction, duration, agent_id, inbox_id, conversation_id, contact_id, language, caller_id, routing_deferred,
+                      ai_status, ai_resultado, ai_motivo, ai_seconds|
           kind = Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id, ai_status: ai_status)
           inbox_name, inbox_phone = @inboxes[inbox_id]
           contact_name, contact_phone = contacts[contact_id]&.drop(1)
@@ -64,7 +67,8 @@ module Custom
           # An outbound call keeps the number the customer saw, as Call#from_number does.
           Row.new(created_at, kind, direction, incoming ? contact_phone : (caller_id.presence || inbox_phone), incoming ? inbox_phone : contact_phone,
                   contact_name, agent_name_for(kind, agent_id, missed_turns), duration, inbox_name, conversations[conversation_id],
-                  language, kind == 'missed' ? missed_reason_for(missed_turns, routing_deferred == 'true') : nil)
+                  language, kind == 'missed' ? missed_reason_for(missed_turns, routing_deferred == 'true') : nil,
+                  ai_status.present?, ai_resultado, ai_status == 'transferred' ? ai_motivo : nil, ai_seconds&.to_f)
         end
       end
 
@@ -72,7 +76,7 @@ module Custom
       # reason and the agent column of those rows are read from. Calls with no
       # turn at all are in the result too, as empty lists.
       def turns_of_missed(calls)
-        missed_ids = calls.filter_map do |id, _, status, direction, _, agent_id, _, _, _, _, _, ai_status|
+        missed_ids = calls.filter_map do |id, _, status, direction, _, agent_id, _, _, _, _, _, _, ai_status|
           id if Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id, ai_status: ai_status) == 'missed'
         end
         turns = Custom::CallRingAttempt.where(call_id: missed_ids).order(:rang_at).pluck(:call_id, :agent_id, :outcome).group_by(&:first)

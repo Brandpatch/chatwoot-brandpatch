@@ -23,6 +23,11 @@ module Custom
         "EXTRACT(EPOCH FROM started_at) - (calls.meta->>'initiated_at')::bigint"
       )
 
+      # How long the AI had the call, as it reported it — not measured off our
+      # own timestamps, since the AI's own clock is what its transcript and its
+      # report agree on.
+      AI_SECONDS_SQL = Arel.sql("(calls.meta->'ai'->>'segundos')::float")
+
       # group_by is optional so the personal figures can reuse this without
       # claiming to be a grouping: one agent's own row is not a breakdown of
       # anything, and asking for it should not build the roster of everybody
@@ -73,6 +78,8 @@ module Custom
         turns = ring_attempts.group(:outcome).count
         taken = turns[Custom::CallRingAttempt::ANSWERED].to_i
         missed = Custom::CallRingAttempt::MISSED_OUTCOMES.sum { |o| turns[o].to_i }
+        resolved_by_ai = ai_resolved_calls.count
+        handed_off_by_ai = ai_transferred_calls.count
 
         {
           received_calls: calls.incoming.where(status: Custom::Call::TERMINAL_STATUSES).count,
@@ -82,7 +89,11 @@ module Custom
           avg_time_to_answer: round_seconds(answered_incoming_calls.average(CUSTOMER_WAIT_SQL)),
           call_minutes: to_minutes(calls.answered.sum(:duration_seconds)),
           outbound_calls: calls.outgoing.count,
-          outbound_call_minutes: to_minutes(calls.outgoing.sum(:duration_seconds))
+          outbound_call_minutes: to_minutes(calls.outgoing.sum(:duration_seconds)),
+          ai_resolved_calls: resolved_by_ai,
+          ai_handed_off_calls: handed_off_by_ai,
+          ai_resolution_rate: response_rate(resolved_by_ai, handed_off_by_ai),
+          ai_minutes: to_minutes(ai_handled_calls.sum(AI_SECONDS_SQL))
         }
       end
 
@@ -113,15 +124,37 @@ module Custom
         @call_conversation_ids ||= calls.select(:conversation_id)
       end
 
-      # Every inbound call that ended with no agent on it: the ones that timed
-      # out, the ones an agent declined, and the ones where the caller gave up
-      # after entering the conference. Taken as the complement of answered so
-      # the two columns always account for every call the inbox received,
-      # including whatever status the provider invents next.
+      # Every inbound call that ended with no agent on it AND no AI either: the
+      # ones that timed out, the ones an agent declined, and the ones where the
+      # caller gave up after entering the conference. A call the AI resolved on
+      # its own is deliberately excluded — nobody was left unattended there, it
+      # just never needed a person — and counted instead by ai_resolved_calls.
       def unattended_calls
         calls.incoming
              .where(status: Custom::Call::TERMINAL_STATUSES)
              .unanswered
+             .where.not(id: ai_resolved_calls.select(:id))
+      end
+
+      # An inbound call the AI ended on its own, with no agent ever on it — the
+      # same condition Custom::Call.kind_for uses for 'ai_resolved'.
+      def ai_resolved_calls
+        calls.incoming
+             .where("calls.meta->'ai'->>'status' = 'ended'")
+             .where(accepted_by_agent_id: nil)
+      end
+
+      # The AI asked for a person instead of resolving the call itself,
+      # whether or not one ever answered — that outcome is unattended_calls'
+      # or calls_answered's to count, same as any other handoff.
+      def ai_transferred_calls
+        calls.incoming.where("calls.meta->'ai'->>'status' = 'transferred'")
+      end
+
+      # Every call the AI had any part of, resolved or handed off, for the
+      # total time it spent on the phone regardless of how the call ended.
+      def ai_handled_calls
+        calls.incoming.where("calls.meta ? 'ai'")
       end
 
       # Answered inbound calls that can say how long the customer waited. A call
@@ -245,6 +278,9 @@ module Custom
         answer_time = answered_incoming_calls.group(:inbox_id).average(CUSTOMER_WAIT_SQL)
         notes = private_notes.joins(:conversation).group('conversations.inbox_id').count
         resolved = resolved_conversations.group(:inbox_id).count
+        ai_resolved = ai_resolved_calls.group(:inbox_id).count
+        ai_handed_off = ai_transferred_calls.group(:inbox_id).count
+        ai_minutes = ai_handled_calls.group(:inbox_id).sum(AI_SECONDS_SQL)
 
         inboxes.map do |inbox|
           id = inbox.id
@@ -259,7 +295,11 @@ module Custom
             outbound_call_minutes: to_minutes(outbound_minutes[id]),
             avg_outbound_duration: round_seconds(outbound_avg[id]),
             notes: notes[id].to_i,
-            resolved_conversations: resolved[id].to_i
+            resolved_conversations: resolved[id].to_i,
+            ai_resolved_calls: ai_resolved[id].to_i,
+            ai_handed_off_calls: ai_handed_off[id].to_i,
+            ai_resolution_rate: response_rate(ai_resolved[id].to_i, ai_handed_off[id].to_i),
+            ai_minutes: to_minutes(ai_minutes[id])
           }
         end
       end
