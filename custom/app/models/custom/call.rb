@@ -82,6 +82,9 @@ module Custom
     belongs_to :current_ring_agent, class_name: 'User', optional: true
 
     has_one_attached :recording
+    # What the voice AI recorded of the call, before the agents. Named apart from
+    # :recording, which is the conference's, and from anything Enterprise uses.
+    has_one_attached :brandpatch_ai_recording
 
     validates :provider_call_id, presence: true
     validates :provider, presence: true
@@ -309,6 +312,14 @@ module Custom
       Rails.application.routes.url_helpers.rails_blob_url(recording)
     end
 
+    def ai_recording_url
+      return nil unless brandpatch_ai_recording.attached?
+
+      Rails.application.routes.url_helpers.rails_blob_url(brandpatch_ai_recording)
+    end
+
+    def ai_status = meta.dig('ai', 'status')
+
     # An unmapped code still gets an answer rather than nothing: UNREACHABLE is
     # vague but true, and the raw code stays in meta for whoever has to find out
     # what it was.
@@ -338,6 +349,8 @@ module Custom
         from_number: from_number,
         to_number: to_number,
         recording_url: recording_url,
+        ai_recording_url: ai_recording_url,
+        ai_status: ai_status,
         transcript: transcript
       }
     end

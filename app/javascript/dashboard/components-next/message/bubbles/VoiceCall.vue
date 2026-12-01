@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useStore } from 'vuex';
 import { useMapGetter } from 'dashboard/composables/store';
@@ -296,6 +296,11 @@ const canJoinCall = computed(() => {
   return true;
 });
 
+// A call the voice AI took part in keeps what it said in the transcript, so
+// the transcript goes with the AI's own part and the conference recording,
+// which is the agent's, plays without it.
+const hasAi = computed(() => !!call.value?.aiStatus);
+
 const recordingAttachment = computed(() => {
   if (audioAttachment.value) return audioAttachment.value;
   const url = call.value?.recordingUrl;
@@ -304,8 +309,36 @@ const recordingAttachment = computed(() => {
     dataUrl: url,
     fileType: ATTACHMENT_TYPES.AUDIO,
     extension: 'wav',
+    transcribedText: hasAi.value ? '' : call.value?.transcript || '',
+  };
+});
+
+const aiRecordingAttachment = computed(() => {
+  const url = call.value?.aiRecordingUrl;
+  if (!url) return null;
+  return {
+    dataUrl: url,
+    fileType: ATTACHMENT_TYPES.AUDIO,
+    extension: 'wav',
     transcribedText: call.value?.transcript || '',
   };
+});
+
+// Without a recording of the AI's part, its transcript is still worth showing.
+const aiTranscriptOnly = computed(() =>
+  hasAi.value && !aiRecordingAttachment.value
+    ? call.value?.transcript || ''
+    : ''
+);
+const isAiTranscriptExpanded = ref(false);
+const AI_TRANSCRIPT_PREVIEW_LENGTH = 200;
+const isAiTranscriptLong = computed(
+  () => aiTranscriptOnly.value.length > AI_TRANSCRIPT_PREVIEW_LENGTH
+);
+const displayedAiTranscript = computed(() => {
+  const text = aiTranscriptOnly.value;
+  if (!isAiTranscriptLong.value || isAiTranscriptExpanded.value) return text;
+  return `${text.slice(0, AI_TRANSCRIPT_PREVIEW_LENGTH).trimEnd()}…`;
 });
 
 const handleJoinCall = async () => {
@@ -429,12 +462,49 @@ const handleCallBack = async () => {
         </div>
       </div>
 
+      <!-- The part with the voice AI: its recording with the transcript, or the transcript alone -->
+      <div
+        v-if="aiRecordingAttachment || aiTranscriptOnly"
+        class="flex flex-col gap-1"
+      >
+        <span class="text-xs font-medium text-n-slate-11">
+          {{ $t('CONVERSATION.VOICE_CALL.AI_PART') }}
+        </span>
+        <AudioChip
+          v-if="aiRecordingAttachment"
+          :attachment="aiRecordingAttachment"
+          show-transcribed-text
+        />
+        <div
+          v-else
+          class="text-n-slate-12 p-3 text-sm bg-n-alpha-1 rounded-lg w-full break-words whitespace-pre-line"
+        >
+          {{ displayedAiTranscript }}
+          <button
+            v-if="isAiTranscriptLong"
+            type="button"
+            class="block mt-1 p-0 border-0 bg-transparent text-n-slate-11 hover:text-n-slate-12 font-medium"
+            @click="isAiTranscriptExpanded = !isAiTranscriptExpanded"
+          >
+            {{
+              isAiTranscriptExpanded
+                ? $t('CONVERSATION.VOICE_CALL.TRANSCRIPT_SHOW_LESS')
+                : $t('CONVERSATION.VOICE_CALL.TRANSCRIPT_SHOW_MORE')
+            }}
+          </button>
+        </div>
+      </div>
+
       <!-- Audio player (when there's a recording) -->
-      <AudioChip
-        v-if="recordingAttachment"
-        :attachment="recordingAttachment"
-        show-transcribed-text
-      />
+      <div v-if="recordingAttachment" class="flex flex-col gap-1">
+        <span
+          v-if="aiRecordingAttachment || aiTranscriptOnly"
+          class="text-xs font-medium text-n-slate-11"
+        >
+          {{ $t('CONVERSATION.VOICE_CALL.AGENT_PART') }}
+        </span>
+        <AudioChip :attachment="recordingAttachment" show-transcribed-text />
+      </div>
 
       <!-- Call back button (missed inbound) -->
       <NextButton

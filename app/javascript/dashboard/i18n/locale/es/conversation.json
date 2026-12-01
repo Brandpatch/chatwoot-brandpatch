@@ -131,7 +131,9 @@
       "JOIN_CALL": "Unirse a la llamada",
       "CALL_BACK": "Llamar de vuelta",
       "TRANSCRIPT_SHOW_MORE": "Mostrar más",
-      "TRANSCRIPT_SHOW_LESS": "Mostrar menos"
+      "TRANSCRIPT_SHOW_LESS": "Mostrar menos",
+      "AI_PART": "Parte con la IA",
+      "AGENT_PART": "Parte con una persona"
     },
     "HEADER": {
       "RESOLVE_ACTION": "Resolver",

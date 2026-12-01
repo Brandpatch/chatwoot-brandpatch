@@ -141,7 +141,9 @@
       "JOIN_CALL": "Join call",
       "CALL_BACK": "Call back",
       "TRANSCRIPT_SHOW_MORE": "Show more",
-      "TRANSCRIPT_SHOW_LESS": "Show less"
+      "TRANSCRIPT_SHOW_LESS": "Show less",
+      "AI_PART": "Part with the AI",
+      "AGENT_PART": "Part with an agent"
     },
     "HEADER": {
       "RESOLVE_ACTION": "Resolve",
