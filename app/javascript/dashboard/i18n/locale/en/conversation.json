@@ -143,7 +143,13 @@
       "TRANSCRIPT_SHOW_MORE": "Show more",
       "TRANSCRIPT_SHOW_LESS": "Show less",
       "AI_PART": "Part with the AI",
-      "AGENT_PART": "Part with an agent"
+      "AGENT_PART": "Part with an agent",
+      "WITH_AI": "With the AI",
+      "WITH_AI_SUBTEXT": "No agent on this call yet",
+      "AI_RESOLVED": "Resolved by the AI",
+      "AI_RESOLVED_SUBTEXT": "No agent needed on this call",
+      "AI_CALLER_HUNG_UP": "Caller hung up",
+      "AI_CALLER_HUNG_UP_SUBTEXT": "The contact hung up while talking with the AI"
     },
     "HEADER": {
       "RESOLVE_ACTION": "Resolve",

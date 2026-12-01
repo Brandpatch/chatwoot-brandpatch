@@ -222,8 +222,13 @@ module Custom
 
       def finish_ai_call!(call)
         call.merge_ai!(status: 'ended', ended_at: Time.current.iso8601)
+        # kind_for reads status and accepted_by_agent_id too, so the broadcast
+        # waits until process_status_update has written the call's own final
+        # status — otherwise display_kind would still be answered off whatever
+        # status the call had while the AI held it.
         Custom::Voice::CallStatus::Manager.new(call: call)
                                           .process_status_update('completed', duration: [Time.current.to_i - call.initiated_at.to_i, 0].max)
+        call.reload.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         head :no_content
       end
 
@@ -234,6 +239,7 @@ module Custom
       def return_call_to_agents!(call)
         status = call.meta.dig('ai', 'resultado') == 'traspasada' ? 'transferred' : 'failed'
         call.merge_ai!(status: status, returned_at: Time.current.iso8601)
+        call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         Custom::Voice::InboundCallBuilder.continue_routing!(call)
         render xml: conference_twiml(call)
       end
@@ -257,7 +263,10 @@ module Custom
       # call, signed with this account's auth token.
       def ai_twiml(call)
         call.update!(language: 'es')
-        call.merge_ai!(status: 'active', started_at: Time.current.iso8601) unless call.ai?
+        unless call.ai?
+          call.merge_ai!(status: 'active', started_at: Time.current.iso8601)
+          call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
+        end
 
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
           response.connect(action: ai_return_url) do |connect|

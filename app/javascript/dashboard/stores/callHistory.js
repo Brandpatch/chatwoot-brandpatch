@@ -63,5 +63,13 @@ export const useCallHistoryStore = defineStore('callHistory', {
       }
       return true;
     },
+
+    // Patches a row in place for voice_call.ai_status, so the list picks up
+    // the AI taking or leaving a call without a refetch. A no-op when the row
+    // isn't on the page currently on screen.
+    patchCall(callId, attrs) {
+      const record = this.records.find(call => call.id === callId);
+      if (record) Object.assign(record, attrs);
+    },
   },
 });

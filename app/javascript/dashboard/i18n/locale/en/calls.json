@@ -60,7 +60,9 @@
       "OUTGOING": "Outgoing",
       "MISSED": "Missed",
       "NO_REPLY": "No reply",
-      "FAILED": "Failed"
+      "FAILED": "Failed",
+      "WITH_AI": "With the AI",
+      "AI_RESOLVED": "Resolved by the AI"
     },
     "ROW": {
       "PICKED_BY": "Picked by",

@@ -13,6 +13,8 @@ export const CALL_KIND = {
   MISSED: 'missed',
   NO_REPLY: 'no_reply',
   FAILED: 'failed',
+  WITH_AI: 'with_ai',
+  AI_RESOLVED: 'ai_resolved',
 };
 
 // Filter chips map to the status/direction params supported by CallFinder.
