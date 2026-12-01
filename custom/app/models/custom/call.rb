@@ -362,6 +362,12 @@ module Custom
         provider: provider,
         direction: direction,
         status: display_status,
+        # What the bubble and the call list call this call — see
+        # Custom::Call#display_kind. Read off it here too so a call the AI
+        # took or resolved reads the same inside the conversation as it does
+        # in the Calls list; this hash is this message's own, separate copy
+        # of what _call.json.jbuilder serves to the list.
+        kind: display_kind,
         language: language,
         duration_seconds: duration_seconds,
         end_reason: end_reason,
@@ -377,6 +383,7 @@ module Custom
         recording_url: recording_url,
         ai_recording_url: ai_recording_url,
         ai_status: ai_status,
+        ai_resultado: ai_resultado,
         transcript: transcript
       }
     end
