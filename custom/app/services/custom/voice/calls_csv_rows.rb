@@ -22,7 +22,8 @@ module Custom
 
       CALL_COLUMNS = [:id, :created_at, :status, :direction, :duration_seconds, :accepted_by_agent_id,
                       :inbox_id, :conversation_id, :contact_id, Arel.sql("calls.meta->>'language'"),
-                      Arel.sql("calls.meta->>'caller_id'"), Arel.sql("calls.meta->>'routing_deferred'")].freeze
+                      Arel.sql("calls.meta->>'caller_id'"), Arel.sql("calls.meta->>'routing_deferred'"),
+                      Arel.sql("calls.meta->'ai'->>'status'")].freeze
 
       def initialize(calls, batch_size:)
         @calls = calls
@@ -53,8 +54,8 @@ module Custom
         turns = turns_of_missed(calls)
         load_agent_names(calls.filter_map { |call| call[5] } + turns.values.flatten(1).map { |turn| turn[1] })
 
-        calls.map do |id, created_at, status, direction, duration, agent_id, inbox_id, conversation_id, contact_id, language, caller_id, routing_deferred|
-          kind = Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id)
+        calls.map do |id, created_at, status, direction, duration, agent_id, inbox_id, conversation_id, contact_id, language, caller_id, routing_deferred, ai_status|
+          kind = Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id, ai_status: ai_status)
           inbox_name, inbox_phone = @inboxes[inbox_id]
           contact_name, contact_phone = contacts[contact_id]&.drop(1)
           incoming = direction == 'incoming'
@@ -71,8 +72,8 @@ module Custom
       # reason and the agent column of those rows are read from. Calls with no
       # turn at all are in the result too, as empty lists.
       def turns_of_missed(calls)
-        missed_ids = calls.filter_map do |id, _, status, direction, _, agent_id|
-          id if Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id) == 'missed'
+        missed_ids = calls.filter_map do |id, _, status, direction, _, agent_id, _, _, _, _, _, ai_status|
+          id if Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id, ai_status: ai_status) == 'missed'
         end
         turns = Custom::CallRingAttempt.where(call_id: missed_ids).order(:rang_at).pluck(:call_id, :agent_id, :outcome).group_by(&:first)
         missed_ids.index_with { |id| turns.fetch(id, []) }

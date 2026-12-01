@@ -5,6 +5,7 @@ import { BUS_EVENTS } from 'shared/constants/busEvents';
 import { emitter } from 'shared/helpers/mitt';
 import { useImpersonation } from 'dashboard/composables/useImpersonation';
 import { useCallsStore } from 'dashboard/stores/calls';
+import { useCallHistoryStore } from 'dashboard/stores/callHistory';
 import {
   applyOutboundAnswer,
   armOutboundRecorder,
@@ -70,6 +71,7 @@ class ActionCableConnector extends BaseActionCableConnector {
       'voice_call.ring_reassigned': this.onVoiceCallRingReassigned,
       'voice_call.unassigned': this.onVoiceCallUnassigned,
       'voice_call.dialer_call_assigned': this.onVoiceCallDialerAssigned,
+      'voice_call.ai_status': this.onVoiceCallAiStatus,
     };
   }
 
@@ -501,6 +503,20 @@ class ActionCableConnector extends BaseActionCableConnector {
   // eslint-disable-next-line class-methods-use-this
   onVoiceCallUnassigned = data => {
     useCallsStore().removeCall(data.call_id);
+  };
+
+  // The call list has no live refresh of its own (it only ever refetches on
+  // filter/page change) — this is the one row-level patch it gets, so an
+  // agent watching it does not need to reload to see the AI take or leave a
+  // call. The bubble doesn't need this: Custom::Call#merge_ai! touches the
+  // call's message, which already dispatches message.updated on its own.
+  // eslint-disable-next-line class-methods-use-this
+  onVoiceCallAiStatus = data => {
+    useCallHistoryStore().patchCall(data.id, {
+      kind: data.kind,
+      aiStatus: data.ai_status,
+      aiResultado: data.ai_resultado,
+    });
   };
 
   // The auto-dialer reserved this agent for a lead and waits for them to join

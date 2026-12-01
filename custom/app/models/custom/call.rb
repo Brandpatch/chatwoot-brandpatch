@@ -201,10 +201,22 @@ module Custom
     def ai? = meta['ai'].present?
     def ai_active? = meta.dig('ai', 'status') == 'active'
 
+    # What the AI's own report said happened: 'resuelta', 'traspasada',
+    # 'colgo_cliente' or 'error'. ai_status alone cannot tell 'resuelta' apart
+    # from 'colgo_cliente' — both just end the call ('ended') — so the bubble
+    # and the call list read this to tell "resolved" from "caller hung up".
+    def ai_resultado = meta.dig('ai', 'resultado')
+
     # Written under the row lock so the keys of the AI never overwrite each
     # other: the return from the AI and its report come from different requests.
+    #
+    # Touching the message is what makes the bubble pick up the new kind/
+    # ai_status without a reload: Message#after_update_commit is the dispatcher
+    # for message.updated, and a Call update on its own never reaches it — Call
+    # is its own table, not a column on Message.
     def merge_ai!(attrs)
       with_lock { update!(meta: meta.merge('ai' => (meta['ai'] || {}).merge(attrs.stringify_keys))) }
+      message&.touch
     end
 
     # True only for the first report of the call: the voice server sends the same
@@ -238,6 +250,15 @@ module Custom
     #
     # The order matters and each branch is a real case:
     #
+    # - with_ai: the voice AI has the call right now. Checked before the
+    #   terminal/ongoing split below because a call with the AI is never
+    #   terminal from Twilio's own status (it is still routing_deferred), but
+    #   it would otherwise fall into the generic 'ongoing' bucket and look no
+    #   different from a call ringing for an agent.
+    # - ai_resolved: an inbound call the AI ended on its own (meta['ai']['status']
+    #   == 'ended'), with no agent on it. A call the AI transferred keeps going
+    #   through the branches below as normal: answered becomes 'incoming', and a
+    #   caller who hangs up waiting after the handoff is still a real miss.
     # - not terminal yet: it is on the phone right now, whichever way it went.
     # - failed: the call never connected at all, which is its own answer.
     # - no_answer: nobody picked up. Inbound that is the agents' miss; outbound
@@ -249,13 +270,18 @@ module Custom
     #
     # Outbound never reaches the missed branch: it always carries the agent who
     # dialled it.
-    def display_kind = self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: accepted_by_agent_id)
+    def display_kind
+      self.class.kind_for(status: status, direction: direction,
+                           accepted_by_agent_id: accepted_by_agent_id, ai_status: ai_status)
+    end
 
-    # The same answer from the three columns that decide it, so the CSV export
+    # The same answer from the four columns that decide it, so the CSV export
     # can label thousands of rows without building a Call for each. Answered is
     # the definition of #answered? and ANSWERED_SQL, written out.
-    def self.kind_for(status:, direction:, accepted_by_agent_id:)
+    def self.kind_for(status:, direction:, accepted_by_agent_id:, ai_status: nil)
       incoming = direction == 'incoming'
+      return 'with_ai' if ai_status == 'active'
+      return 'ai_resolved' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank?
       return 'ongoing' unless TERMINAL_STATUSES.include?(status)
       return 'failed' if status == 'failed'
       return incoming ? 'missed' : 'no_reply' if status == 'no_answer'

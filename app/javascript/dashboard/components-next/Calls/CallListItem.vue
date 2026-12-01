@@ -30,6 +30,13 @@ const route = useRoute();
 // end up disagreeing. See Custom::Call#display_kind.
 const kind = computed(() => props.call.kind);
 
+// A call the AI resolved on its own has no agent recording, only its own —
+// falling back to it is what lets the row still play something instead of
+// going silent just because no agent ever picked up.
+const playableRecordingUrl = computed(
+  () => props.call.recordingUrl || props.call.aiRecordingUrl
+);
+
 // Only set once the caller has picked a language in the voice IVR's menu
 // (T4); most calls have none, and the badge just doesn't render for those.
 const languageLabel = computed(() => {
@@ -80,6 +87,13 @@ const resultLabel = computed(() => {
   const failureKey = FAILURE_LABEL_KEY[props.call.failureReason];
   if (failureKey) return t(`CONVERSATION.VOICE_CALL.${failureKey}`);
 
+  // Same distinction as the bubble: both endings are AI_RESOLVED, but only
+  // one of them is the caller giving up on the AI mid-call.
+  if (kind.value === CALL_KIND.AI_RESOLVED) {
+    return props.call.aiResultado === 'colgo_cliente'
+      ? t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP')
+      : t('CONVERSATION.VOICE_CALL.AI_RESOLVED');
+  }
   if (kind.value === CALL_KIND.MISSED) {
     // A declined call was missed too, but somebody made that call — saying no
     // agent answered would hide who did.
@@ -172,18 +186,18 @@ const conversationRoute = computed(() => ({
         {{ call.inbox.name }}
       </span>
       <span
-        v-if="!call.recordingUrl"
+        v-if="!playableRecordingUrl"
         class="ms-auto shrink-0 text-label-small text-n-slate-11 tabular-nums"
       >
         {{ createdAtLabel }}
       </span>
     </div>
     <div
-      v-if="call.recordingUrl"
+      v-if="playableRecordingUrl"
       class="flex items-center gap-2 min-w-0 justify-between"
     >
       <AudioPlayer
-        :src="call.recordingUrl"
+        :src="playableRecordingUrl"
         :fallback-duration="call.durationSeconds || 0"
         class="flex-1 sm:flex-[0.7] min-w-0"
       />
@@ -256,8 +270,8 @@ const conversationRoute = computed(() => ({
         </span>
       </div>
       <AudioPlayer
-        v-if="call.recordingUrl"
-        :src="call.recordingUrl"
+        v-if="playableRecordingUrl"
+        :src="playableRecordingUrl"
         :fallback-duration="call.durationSeconds || 0"
         class="w-auto min-w-44 shrink mx-auto"
       />

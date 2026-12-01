@@ -17,6 +17,7 @@ import {
 import { useCallActions } from 'dashboard/composables/useCallSession';
 import { useWhatsappCallSession } from 'dashboard/composables/useWhatsappCallSession';
 import { useCallsStore } from 'dashboard/stores/calls';
+import { CALL_KIND } from 'dashboard/components-next/Calls/constants';
 import {
   isOutboundVoiceCallEnabled,
   VOICE_CALL_PROVIDERS,
@@ -89,17 +90,33 @@ const isWhatsapp = computed(
   () => call.value?.provider === VOICE_CALL_PROVIDERS.WHATSAPP
 );
 const acceptedByAgentId = computed(() => call.value?.acceptedByAgentId);
+// Custom::Call#display_kind is the single definition of what a call is called
+// — the AI states it introduces (with_ai, ai_resolved) live only there, so the
+// bubble reads them off `kind` instead of growing its own copy of that logic.
+const isAiActive = computed(() => call.value?.kind === CALL_KIND.WITH_AI);
+const isAiResolved = computed(() => call.value?.kind === CALL_KIND.AI_RESOLVED);
+// ai_resolved covers two different endings the AI's own report tells apart:
+// the AI said goodbye and hung up on its own ('resuelta'), or the caller hung
+// up first while it was still talking ('colgo_cliente'). Both are the same
+// kind — neither left anybody unattended — but read differently to an agent.
+const didCallerHangUpOnAi = computed(
+  () => isAiResolved.value && call.value?.aiResultado === 'colgo_cliente'
+);
 // Inbound asks whether anybody actually took the call, not what the provider
 // called it: a caller who hangs up while it rings lands on 'completed' with no
 // agent, and going by the status read that as answered while the call list and
 // the reports counted it missed. Outbound keeps the status, since it always
-// carries the agent who dialled and attendance says nothing there.
-const isMissedInbound = computed(() =>
-  isMissedInboundVoiceCall({
-    status: status.value,
-    hasAgent: acceptedByAgentId.value != null,
-    isInbound: !isOutbound.value,
-  })
+// carries the agent who dialled and attendance says nothing there. A call the
+// AI resolved on its own is neither: it is not an agent's miss, so it is
+// excluded here and reads off isAiResolved instead (see labelKey/subtext).
+const isMissedInbound = computed(
+  () =>
+    !isAiResolved.value &&
+    isMissedInboundVoiceCall({
+      status: status.value,
+      hasAgent: acceptedByAgentId.value != null,
+      isInbound: !isOutbound.value,
+    })
 );
 const isFailed = computed(
   () =>
@@ -195,6 +212,14 @@ const handledBy = computed(() =>
 );
 
 const labelKey = computed(() => {
+  // The AI states take precedence over everything else: a call with_ai is
+  // never terminal yet reads nothing like a ringing or in-progress call, and
+  // ai_resolved is a terminal, unattended call that is not a miss.
+  if (isAiActive.value) return 'CONVERSATION.VOICE_CALL.WITH_AI';
+  if (didCallerHangUpOnAi.value) {
+    return 'CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP';
+  }
+  if (isAiResolved.value) return 'CONVERSATION.VOICE_CALL.AI_RESOLVED';
   // Attendance first on purpose: an inbound call nobody took can still be
   // sitting at 'completed', which would otherwise read as "Call ended".
   if (isFailed.value) {
@@ -218,6 +243,14 @@ const labelKey = computed(() => {
 });
 
 const subtext = computed(() => {
+  // Same precedence as labelKey.
+  if (isAiActive.value) return t('CONVERSATION.VOICE_CALL.WITH_AI_SUBTEXT');
+  if (didCallerHangUpOnAi.value) {
+    return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP_SUBTEXT');
+  }
+  if (isAiResolved.value) {
+    return t('CONVERSATION.VOICE_CALL.AI_RESOLVED_SUBTEXT');
+  }
   // Same precedence as labelKey: a missed call parked at 'completed' would
   // otherwise fall into the branch below and print a duration nobody spoke for.
   if (isFailed.value) {
@@ -260,6 +293,7 @@ const subtext = computed(() => {
 });
 
 const iconName = computed(() => {
+  if (isAiActive.value || isAiResolved.value) return 'i-lucide-bot';
   if (isMissedInbound.value) return ICON_MAP[VOICE_CALL_STATUS.NO_ANSWER];
   if (ICON_MAP[status.value]) return ICON_MAP[status.value];
   return isOutbound.value
@@ -270,6 +304,8 @@ const iconName = computed(() => {
 // Subtle icon container — matches the design's tonal swatch over the bubble bg.
 // Status drives the accent: teal for live, ruby for missed, neutral otherwise.
 const iconContainerClass = computed(() => {
+  if (isAiActive.value) return 'bg-n-teal-3 text-n-teal-11';
+  if (isAiResolved.value) return 'bg-n-slate-3 text-n-slate-11';
   if (status.value === VOICE_CALL_STATUS.IN_PROGRESS) {
     return 'bg-n-teal-3 text-n-teal-11';
   }
@@ -288,6 +324,9 @@ const canJoinCall = computed(() => {
   if (status.value !== VOICE_CALL_STATUS.RINGING) return false;
   if (isOutbound.value) return false;
   if (acceptedByAgentId.value) return false;
+  // The AI has the call: the backend already refuses to let an agent claim it
+  // (CustomExceptions::CallWithAi, 409), so Join would just error out.
+  if (isAiActive.value) return false;
   if (!callSid.value || !inboxId.value || !conversationId.value) return false;
   if (hasActiveCall.value && activeCall.value?.callSid === callSid.value)
     return false;
@@ -381,9 +420,13 @@ const handleJoinCall = async () => {
 
 const inbox = computed(() => store.getters['inboxes/getInbox'](inboxId.value));
 
+// Also offered on a call the AI resolved on its own: Cristhian's call is that
+// an agent may still want to follow up even though nobody was left waiting.
+// isOutboundVoiceCallEnabled is what already keeps this off a WhatsApp
+// inbox — a call there cannot be dialled back at all.
 const canCallBack = computed(
   () =>
-    isMissedInbound.value &&
+    (isMissedInbound.value || isAiResolved.value) &&
     !!inboxId.value &&
     !!conversationId.value &&
     isOutboundVoiceCallEnabled(inbox.value) &&
