@@ -27,7 +27,11 @@
       I18n.t('reports.voice_csv.avg_time_to_answer'),
       I18n.t('reports.voice_csv.call_minutes'),
       I18n.t('reports.voice_csv.outbound_calls'),
-      I18n.t('reports.voice_csv.outbound_call_minutes')
+      I18n.t('reports.voice_csv.outbound_call_minutes'),
+      I18n.t('reports.voice_csv.ai_resolved_calls'),
+      I18n.t('reports.voice_csv.ai_handed_off_calls'),
+      I18n.t('reports.voice_csv.ai_resolution_rate'),
+      I18n.t('reports.voice_csv.ai_minutes')
     ] -%>
 <%= raw CSVSafe.generate_line [
       t[:received_calls],
@@ -37,7 +41,11 @@
       t[:avg_time_to_answer],
       t[:call_minutes],
       t[:outbound_calls],
-      t[:outbound_call_minutes]
+      t[:outbound_call_minutes],
+      t[:ai_resolved_calls],
+      t[:ai_handed_off_calls],
+      t[:ai_resolution_rate],
+      t[:ai_minutes]
     ] -%>
 <%= raw CSVSafe.generate_line [] -%>
 <%#
@@ -85,7 +93,11 @@
       I18n.t('reports.voice_csv.outbound_call_minutes'),
       I18n.t('reports.voice_csv.avg_outbound_duration'),
       I18n.t('reports.voice_csv.notes'),
-      I18n.t('reports.voice_csv.resolved_conversations')
+      I18n.t('reports.voice_csv.resolved_conversations'),
+      I18n.t('reports.voice_csv.ai_resolved_calls'),
+      I18n.t('reports.voice_csv.ai_handed_off_calls'),
+      I18n.t('reports.voice_csv.ai_resolution_rate'),
+      I18n.t('reports.voice_csv.ai_minutes')
     ] -%>
 <% @stats[:rows].each do |row| %>
 <%= raw CSVSafe.generate_line [
@@ -98,7 +110,11 @@
       row[:outbound_call_minutes],
       row[:avg_outbound_duration],
       row[:notes],
-      row[:resolved_conversations]
+      row[:resolved_conversations],
+      row[:ai_resolved_calls],
+      row[:ai_handed_off_calls],
+      row[:ai_resolution_rate],
+      row[:ai_minutes]
     ] -%>
 <% end %>
 <% end %>

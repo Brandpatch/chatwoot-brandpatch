@@ -30,7 +30,11 @@
       I18n.t('reports.voice_calls_csv.conversation_id'),
       I18n.t('reports.voice_calls_csv.language'),
       I18n.t('reports.voice_calls_csv.missed_reason'),
-      I18n.t('reports.voice_calls_csv.conversation_url')
+      I18n.t('reports.voice_calls_csv.conversation_url'),
+      I18n.t('reports.voice_calls_csv.ai_handled'),
+      I18n.t('reports.voice_calls_csv.ai_resultado'),
+      I18n.t('reports.voice_calls_csv.ai_motivo'),
+      I18n.t('reports.voice_calls_csv.ai_seconds')
     ] -%>
 <% @rows.each do |row| %>
 <%#
@@ -76,6 +80,10 @@
       row.conversation_id,
       row.language.present? ? I18n.t("reports.voice_calls_csv.languages.#{row.language}", default: row.language) : nil,
       row.missed_reason ? I18n.t("reports.voice_calls_csv.missed_reasons.#{row.missed_reason}") : nil,
-      row.conversation_id && "#{ENV.fetch('FRONTEND_URL', nil)}/app/accounts/#{Current.account.id}/conversations/#{row.conversation_id}"
+      row.conversation_id && "#{ENV.fetch('FRONTEND_URL', nil)}/app/accounts/#{Current.account.id}/conversations/#{row.conversation_id}",
+      I18n.t(row.ai_handled ? 'reports.voice_calls_csv.ai_handled_yes' : 'reports.voice_calls_csv.ai_handled_no'),
+      row.ai_resultado ? I18n.t("reports.voice_calls_csv.ai_resultados.#{row.ai_resultado}", default: row.ai_resultado) : nil,
+      row.ai_motivo,
+      row.ai_seconds
     ] -%>
 <% end %>

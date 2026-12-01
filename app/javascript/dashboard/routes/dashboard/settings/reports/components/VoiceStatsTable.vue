@@ -88,6 +88,10 @@ const SECTION_COLUMNS = {
       ['unattendedCalls', 'UNATTENDED', 'count'],
       ['avgTimeToAnswer', 'TIME_TO_ANSWER', 'seconds'],
       ['callMinutes', 'MINUTES', 'minutes'],
+      ['aiResolvedCalls', 'AI_RESOLVED', 'count'],
+      ['aiHandedOffCalls', 'AI_HANDED_OFF', 'count'],
+      ['aiResolutionRate', 'AI_RESOLUTION_RATE', 'percent'],
+      ['aiMinutes', 'AI_MINUTES', 'minutes'],
     ],
   },
   outbound: {
