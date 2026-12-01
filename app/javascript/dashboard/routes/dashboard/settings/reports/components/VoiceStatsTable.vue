@@ -251,7 +251,7 @@ const table = useVueTable({
 </script>
 
 <template>
-  <div class="flex flex-col flex-1">
+  <div class="flex flex-col flex-1 min-w-0">
     <Table :table="table" />
     <!-- Three sections share the page, so the pager only earns its space once
          a list is actually longer than a page. -->
