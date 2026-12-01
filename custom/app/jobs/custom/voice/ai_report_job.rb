@@ -19,6 +19,7 @@ module Custom
         call.merge_ai!(ai_attributes(call, report))
         call.update!(transcript: transcript_text(call, report['transcripcion'])) if report['transcripcion'].present?
         add_note!(call, report)
+        Custom::Voice::AiRecordingJob.perform_later(call.id, report['recordingSid']) if report['recordingSid'].present?
         call.message&.touch # rubocop:disable Rails/SkipsModelValidations
       end
 

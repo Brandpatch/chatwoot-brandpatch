@@ -15,6 +15,8 @@ json.started_at call.started_at&.to_i
 json.created_at call.created_at.to_i
 json.message_id call.message_id
 json.recording_url call.recording_url
+json.ai_recording_url call.ai_recording_url
+json.ai_status call.ai_status
 json.transcript call.transcript
 
 json.conversation do
