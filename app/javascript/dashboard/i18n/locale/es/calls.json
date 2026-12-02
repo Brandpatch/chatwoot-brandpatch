@@ -23,6 +23,8 @@
       "INCOMING": "Entrantes",
       "OUTGOING": "Salientes",
       "IN_PROGRESS": "En curso",
+      "WITH_AI": "Con la IA",
+      "AI_RESOLVED": "Resuelta por la IA",
       "ASSIGNEE": "Responsable",
       "ALL_ASSIGNEES": "Todos los responsables",
       "MORE_FILTERS": "Más filtros",
@@ -35,7 +37,9 @@
       "OUTGOING": "Saliente",
       "MISSED": "Perdida",
       "NO_REPLY": "Sin respuesta",
-      "FAILED": "Fallida"
+      "FAILED": "Fallida",
+      "WITH_AI": "Con la IA",
+      "AI_RESOLVED": "Resuelta por la IA"
     },
     "ROW": {
       "PICKED_BY": "Atendida por",

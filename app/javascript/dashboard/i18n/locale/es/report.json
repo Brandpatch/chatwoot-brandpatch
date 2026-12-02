@@ -565,7 +565,11 @@
       "OUTBOUND_MINUTES": "Minutos salientes",
       "AVG_OUTBOUND": "Prom. llamada saliente",
       "NOTES": "Notas",
-      "RESOLVED": "Resueltas"
+      "RESOLVED": "Resueltas",
+      "AI_RESOLVED": "Resueltas por la IA",
+      "AI_HANDED_OFF": "Pasadas a una persona por la IA",
+      "AI_RESOLUTION_RATE": "Tasa de resolución de la IA",
+      "AI_MINUTES": "Minutos con la IA"
     },
     "SUMMARY": {
       "RECEIVED": {
@@ -591,6 +595,22 @@
       "MINUTES": {
         "LABEL": "Minutos en llamada",
         "TOOLTIP": "Tiempo total hablado en las llamadas contestadas."
+      },
+      "AI_RESOLVED": {
+        "LABEL": "Resueltas por la IA",
+        "TOOLTIP": "Llamadas entrantes que la IA de voz terminó por su cuenta, sin pasarlas a una persona."
+      },
+      "AI_HANDED_OFF": {
+        "LABEL": "Pasadas a una persona por la IA",
+        "TOOLTIP": "Llamadas entrantes que la IA de voz pasó a una persona, la haya atendido o no."
+      },
+      "AI_RESOLUTION_RATE": {
+        "LABEL": "Tasa de resolución de la IA",
+        "TOOLTIP": "Llamadas que la IA resolvió por su cuenta sobre el total que tomó, resueltas o traspasadas."
+      },
+      "AI_MINUTES": {
+        "LABEL": "Minutos con la IA",
+        "TOOLTIP": "Tiempo total que la IA de voz pasó en llamadas, según lo reportó, resueltas o traspasadas."
       }
     },
     "SECTIONS": {
