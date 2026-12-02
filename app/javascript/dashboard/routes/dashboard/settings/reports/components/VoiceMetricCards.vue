@@ -44,6 +44,7 @@ const cards = computed(() => {
     { key: 'MINUTES', value: asCount(totals.callMinutes) },
     { key: 'AI_RESOLVED', value: asCount(totals.aiResolvedCalls) },
     { key: 'AI_HANDED_OFF', value: asCount(totals.aiHandedOffCalls) },
+    { key: 'AI_ABANDONED', value: asCount(totals.aiAbandonedCalls) },
     {
       key: 'AI_RESOLUTION_RATE',
       value:

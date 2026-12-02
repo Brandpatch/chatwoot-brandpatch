@@ -5,13 +5,21 @@ module Custom
     RESULTS_PER_PAGE = 25
 
     # 'active' is a call the AI currently has; 'ended' with no agent is one it
-    # resolved on its own. Read as ai_status directly rather than recomputing
-    # Custom::Call.kind_for in SQL — the same approach filter_by_attendance
-    # takes with .answered/.unanswered instead of reimplementing display_kind.
+    # resolved on its own, UNLESS the caller is the one who hung up on it
+    # (COM-1816) — that one is 'ai_abandoned' instead, its own filter below so
+    # the two never both match the same row. Read as ai_status/ai_resultado
+    # directly rather than recomputing Custom::Call.kind_for in SQL — the same
+    # approach filter_by_attendance takes with .answered/.unanswered instead of
+    # reimplementing display_kind.
     AI_STATUS_FILTERS = {
       'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
       'ai_resolved' => lambda { |scope|
         scope.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil)
+             .where.not("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
+      },
+      'ai_abandoned' => lambda { |scope|
+        scope.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil)
+             .where("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
       }
     }.freeze
 
@@ -106,7 +114,10 @@ module Custom
     #
     # A call the AI resolved on its own has no agent either, so .unanswered
     # alone would put it on the Missed tab — it is excluded here the same way
-    # Custom::Voice::CallStatsBuilder#unattended_calls excludes it.
+    # Custom::Voice::CallStatsBuilder#unattended_calls excludes it. A call the
+    # caller abandoned on the AI (COM-1816) is NOT excluded: nobody solved
+    # anything there either, so it belongs on the Missed tab same as any other
+    # unattended call.
     def filter_by_attendance
       return if @params[:attended].blank?
 
@@ -114,7 +125,9 @@ module Custom
       @calls = if ActiveModel::Type::Boolean.new.cast(@params[:attended])
                  @calls.answered
                else
-                 @calls.unanswered.where.not("calls.meta->'ai'->>'status' = 'ended'")
+                 @calls.unanswered.where.not(
+                   "calls.meta->'ai'->>'status' = 'ended' AND calls.meta->'ai'->>'resultado' IS DISTINCT FROM ?", Custom::Call::AI_CALLER_HUNG_UP
+                 )
                end
     end
 

@@ -568,6 +568,7 @@
       "RESOLVED": "Resueltas",
       "AI_RESOLVED": "Resueltas por la IA",
       "AI_HANDED_OFF": "Pasadas a una persona por la IA",
+      "AI_ABANDONED": "El cliente colgó con la IA",
       "AI_RESOLUTION_RATE": "Tasa de resolución de la IA",
       "AI_MINUTES": "Minutos con la IA"
     },
@@ -582,7 +583,7 @@
       },
       "UNATTENDED": {
         "LABEL": "Sin atender",
-        "TOOLTIP": "Entrantes que terminaron sin ningún agente: expiraron, fueron rechazadas, o el llamante colgó."
+        "TOOLTIP": "Entrantes que terminaron sin que nadie resolviera nada: expiraron, fueron rechazadas, el llamante colgó, o colgó con la IA sin que esta resolviera o traspasara nada. Una llamada que la IA sí resolvió no se cuenta acá — ver Resueltas por la IA."
       },
       "RESPONSE_RATE": {
         "LABEL": "Tasa de respuesta",
@@ -603,6 +604,10 @@
       "AI_HANDED_OFF": {
         "LABEL": "Pasadas a una persona por la IA",
         "TOOLTIP": "Llamadas entrantes que la IA de voz pasó a una persona, la haya atendido o no."
+      },
+      "AI_ABANDONED": {
+        "LABEL": "El cliente colgó con la IA",
+        "TOOLTIP": "Llamadas entrantes donde el cliente colgó mientras la IA todavía tenía la llamada, antes de que resolviera o traspasara algo. Se cuentan como sin atender, no como una resolución."
       },
       "AI_RESOLUTION_RATE": {
         "LABEL": "Tasa de resolución de la IA",

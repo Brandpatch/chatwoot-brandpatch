@@ -90,6 +90,7 @@ const SECTION_COLUMNS = {
       ['callMinutes', 'MINUTES', 'minutes'],
       ['aiResolvedCalls', 'AI_RESOLVED', 'count'],
       ['aiHandedOffCalls', 'AI_HANDED_OFF', 'count'],
+      ['aiAbandonedCalls', 'AI_ABANDONED', 'count'],
       ['aiResolutionRate', 'AI_RESOLUTION_RATE', 'percent'],
       ['aiMinutes', 'AI_MINUTES', 'minutes'],
     ],

@@ -80,6 +80,7 @@ module Custom
         missed = Custom::CallRingAttempt::MISSED_OUTCOMES.sum { |o| turns[o].to_i }
         resolved_by_ai = ai_resolved_calls.count
         handed_off_by_ai = ai_transferred_calls.count
+        abandoned_on_ai = ai_abandoned_calls.count
 
         {
           received_calls: calls.incoming.where(status: Custom::Call::TERMINAL_STATUSES).count,
@@ -92,6 +93,7 @@ module Custom
           outbound_call_minutes: to_minutes(calls.outgoing.sum(:duration_seconds)),
           ai_resolved_calls: resolved_by_ai,
           ai_handed_off_calls: handed_off_by_ai,
+          ai_abandoned_calls: abandoned_on_ai,
           ai_resolution_rate: response_rate(resolved_by_ai, handed_off_by_ai),
           ai_minutes: to_minutes(ai_handled_calls.sum(AI_SECONDS_SQL))
         }
@@ -125,10 +127,13 @@ module Custom
       end
 
       # Every inbound call that ended with no agent on it AND no AI either: the
-      # ones that timed out, the ones an agent declined, and the ones where the
-      # caller gave up after entering the conference. A call the AI resolved on
-      # its own is deliberately excluded — nobody was left unattended there, it
-      # just never needed a person — and counted instead by ai_resolved_calls.
+      # ones that timed out, the ones an agent declined, the ones where the
+      # caller gave up after entering the conference, and the ones where the
+      # caller hung up on the AI before it resolved or transferred anything
+      # (COM-1816) — that one left just as unattended as any other miss. A call
+      # the AI actually resolved on its own is the only one excluded here:
+      # nobody was left unattended there, it just never needed a person — and
+      # counted instead by ai_resolved_calls.
       def unattended_calls
         calls.incoming
              .where(status: Custom::Call::TERMINAL_STATUSES)
@@ -136,12 +141,26 @@ module Custom
              .where.not(id: ai_resolved_calls.select(:id))
       end
 
-      # An inbound call the AI ended on its own, with no agent ever on it — the
-      # same condition Custom::Call.kind_for uses for 'ai_resolved'.
+      # An inbound call the AI ended on its own, with no agent ever on it and a
+      # real resolution — not a caller who simply hung up on it. The same
+      # condition Custom::Call.kind_for uses for 'ai_resolved', minus the
+      # 'colgo_cliente' result that kind_for carves out as 'ai_abandoned'.
       def ai_resolved_calls
         calls.incoming
              .where("calls.meta->'ai'->>'status' = 'ended'")
              .where(accepted_by_agent_id: nil)
+             .where.not("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
+      end
+
+      # The AI had the call and the caller hung up on it before it resolved or
+      # transferred anything — the same condition kind_for uses for
+      # 'ai_abandoned'. Excluded from ai_resolved_calls above and counted here
+      # instead, so a dropped call never inflates the resolution rate.
+      def ai_abandoned_calls
+        calls.incoming
+             .where("calls.meta->'ai'->>'status' = 'ended'")
+             .where(accepted_by_agent_id: nil)
+             .where("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
       end
 
       # The AI asked for a person instead of resolving the call itself,
@@ -280,6 +299,7 @@ module Custom
         resolved = resolved_conversations.group(:inbox_id).count
         ai_resolved = ai_resolved_calls.group(:inbox_id).count
         ai_handed_off = ai_transferred_calls.group(:inbox_id).count
+        ai_abandoned = ai_abandoned_calls.group(:inbox_id).count
         ai_minutes = ai_handled_calls.group(:inbox_id).sum(AI_SECONDS_SQL)
 
         inboxes.map do |inbox|
@@ -298,6 +318,7 @@ module Custom
             resolved_conversations: resolved[id].to_i,
             ai_resolved_calls: ai_resolved[id].to_i,
             ai_handed_off_calls: ai_handed_off[id].to_i,
+            ai_abandoned_calls: ai_abandoned[id].to_i,
             ai_resolution_rate: response_rate(ai_resolved[id].to_i, ai_handed_off[id].to_i),
             ai_minutes: to_minutes(ai_minutes[id])
           }

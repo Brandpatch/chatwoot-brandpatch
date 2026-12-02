@@ -58,7 +58,8 @@ module Custom
 
         calls.map do |id, created_at, status, direction, duration, agent_id, inbox_id, conversation_id, contact_id, language, caller_id, routing_deferred,
                       ai_status, ai_resultado, ai_motivo, ai_seconds|
-          kind = Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id, ai_status: ai_status)
+          kind = Custom::Call.kind_for(status: status, direction: direction, accepted_by_agent_id: agent_id,
+                                        ai_status: ai_status, ai_resultado: ai_resultado)
           inbox_name, inbox_phone = @inboxes[inbox_id]
           contact_name, contact_phone = contacts[contact_id]&.drop(1)
           incoming = direction == 'incoming'

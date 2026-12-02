@@ -87,12 +87,11 @@ const resultLabel = computed(() => {
   const failureKey = FAILURE_LABEL_KEY[props.call.failureReason];
   if (failureKey) return t(`CONVERSATION.VOICE_CALL.${failureKey}`);
 
-  // Same distinction as the bubble: both endings are AI_RESOLVED, but only
-  // one of them is the caller giving up on the AI mid-call.
+  if (kind.value === CALL_KIND.AI_ABANDONED) {
+    return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP');
+  }
   if (kind.value === CALL_KIND.AI_RESOLVED) {
-    return props.call.aiResultado === 'colgo_cliente'
-      ? t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP')
-      : t('CONVERSATION.VOICE_CALL.AI_RESOLVED');
+    return t('CONVERSATION.VOICE_CALL.AI_RESOLVED');
   }
   if (kind.value === CALL_KIND.MISSED) {
     // A declined call was missed too, but somebody made that call — saying no
