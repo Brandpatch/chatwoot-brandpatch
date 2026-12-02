@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - release/voz-ia
+      - fix/com-1745-voice-ai-es-translations
 
 jobs:
   build-and-push:
