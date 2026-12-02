@@ -21,9 +21,10 @@ module Custom
         add_note!(call, report)
         Custom::Voice::AiRecordingJob.perform_later(call.id, report['recordingSid']) if report['recordingSid'].present?
         # The report can land after ai_return already closed the call, with the
-        # 'resuelta'/'colgo_cliente' distinction the list and the bubble show —
-        # ai_return's own broadcast ran before this existed, so this is the one
-        # that corrects a list already on screen.
+        # 'resuelta'/'colgo_cliente' distinction the list and the bubble show as
+        # ai_resolved vs. ai_abandoned (COM-1816) — ai_return's own broadcast ran
+        # before this existed, so this is the one that corrects a list already on
+        # screen.
         call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
       end
 

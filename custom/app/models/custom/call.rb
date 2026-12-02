@@ -237,6 +237,12 @@ module Custom
     # a call asks this, so the two have to say the same thing.
     def answered? = accepted_by_agent_id.present? && status != 'rejected'
 
+    # The one value of meta['ai']['resultado'] that is not a resolution: the
+    # caller hung up while the AI still had the call, before it transferred or
+    # answered anything. Kept apart from 'resuelta' so a dropped call never
+    # counts as one the AI actually solved (COM-1816).
+    AI_CALLER_HUNG_UP = 'colgo_cliente'
+
     # What a call is called once it is over, which is not what the provider
     # called it: 'ongoing', 'incoming', 'outgoing', 'missed', 'no_reply' or
     # 'failed'. Status and direction each answer half the question and neither
@@ -255,10 +261,15 @@ module Custom
     #   terminal from Twilio's own status (it is still routing_deferred), but
     #   it would otherwise fall into the generic 'ongoing' bucket and look no
     #   different from a call ringing for an agent.
+    # - ai_abandoned: an inbound call the AI ended on its own, but only because
+    #   the caller hung up on it (ai_resultado == 'colgo_cliente'), not because
+    #   it resolved or transferred anything. Checked before ai_resolved so a
+    #   dropped call never counts as a resolution.
     # - ai_resolved: an inbound call the AI ended on its own (meta['ai']['status']
-    #   == 'ended'), with no agent on it. A call the AI transferred keeps going
-    #   through the branches below as normal: answered becomes 'incoming', and a
-    #   caller who hangs up waiting after the handoff is still a real miss.
+    #   == 'ended'), with no agent on it, for any other result. A call the AI
+    #   transferred keeps going through the branches below as normal: answered
+    #   becomes 'incoming', and a caller who hangs up waiting after the
+    #   handoff is still a real miss.
     # - not terminal yet: it is on the phone right now, whichever way it went.
     # - failed: the call never connected at all, which is its own answer.
     # - no_answer: nobody picked up. Inbound that is the agents' miss; outbound
@@ -271,16 +282,17 @@ module Custom
     # Outbound never reaches the missed branch: it always carries the agent who
     # dialled it.
     def display_kind
-      self.class.kind_for(status: status, direction: direction,
-                           accepted_by_agent_id: accepted_by_agent_id, ai_status: ai_status)
+      self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: accepted_by_agent_id,
+                           ai_status: ai_status, ai_resultado: ai_resultado)
     end
 
-    # The same answer from the four columns that decide it, so the CSV export
+    # The same answer from the five columns that decide it, so the CSV export
     # can label thousands of rows without building a Call for each. Answered is
     # the definition of #answered? and ANSWERED_SQL, written out.
-    def self.kind_for(status:, direction:, accepted_by_agent_id:, ai_status: nil)
+    def self.kind_for(status:, direction:, accepted_by_agent_id:, ai_status: nil, ai_resultado: nil)
       incoming = direction == 'incoming'
       return 'with_ai' if ai_status == 'active'
+      return 'ai_abandoned' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank? && ai_resultado == AI_CALLER_HUNG_UP
       return 'ai_resolved' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank?
       return 'ongoing' unless TERMINAL_STATUSES.include?(status)
       return 'failed' if status == 'failed'

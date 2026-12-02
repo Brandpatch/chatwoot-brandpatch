@@ -572,6 +572,7 @@
       "RESOLVED": "Resolved",
       "AI_RESOLVED": "Resolved by the AI",
       "AI_HANDED_OFF": "Handed off by the AI",
+      "AI_ABANDONED": "Caller hung up on the AI",
       "AI_RESOLUTION_RATE": "AI resolution rate",
       "AI_MINUTES": "Minutes with the AI"
     },
@@ -586,7 +587,7 @@
       },
       "UNATTENDED": {
         "LABEL": "Unattended",
-        "TOOLTIP": "Inbound calls that ended with no agent and no AI on them: timed out, declined, or the caller gave up. A call the AI resolved on its own is not counted here — see Resolved by the AI."
+        "TOOLTIP": "Inbound calls that ended with nobody solving them: timed out, declined, the caller gave up, or they hung up on the AI without it resolving or transferring anything. A call the AI actually resolved on its own is not counted here — see Resolved by the AI."
       },
       "RESPONSE_RATE": {
         "LABEL": "Response rate",
@@ -607,6 +608,10 @@
       "AI_HANDED_OFF": {
         "LABEL": "Handed off by the AI",
         "TOOLTIP": "Inbound calls the voice AI passed to a person, whether or not one answered."
+      },
+      "AI_ABANDONED": {
+        "LABEL": "Caller hung up on the AI",
+        "TOOLTIP": "Inbound calls where the caller hung up while the AI still had the call, before it resolved or transferred anything. Counted as unattended, not as a resolution."
       },
       "AI_RESOLUTION_RATE": {
         "LABEL": "AI resolution rate",
