@@ -4,23 +4,13 @@ module Custom
   class CallFinder
     RESULTS_PER_PAGE = 25
 
-    # 'active' is a call the AI currently has; 'ended' with no agent is one it
-    # resolved on its own, UNLESS the caller is the one who hung up on it
-    # (COM-1816) — that one is 'ai_abandoned' instead, its own filter below so
-    # the two never both match the same row. Read as ai_status/ai_resultado
-    # directly rather than recomputing Custom::Call.kind_for in SQL — the same
-    # approach filter_by_attendance takes with .answered/.unanswered instead of
-    # reimplementing display_kind.
+    # 'active' is a call the AI currently has; the other two are Custom::Call's
+    # SQL twins of kind_for, so a chip lists exactly the calls the bubble labels
+    # that way.
     AI_STATUS_FILTERS = {
       'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
-      'ai_resolved' => lambda { |scope|
-        scope.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil)
-             .where.not("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
-      },
-      'ai_abandoned' => lambda { |scope|
-        scope.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil)
-             .where("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
-      }
+      'ai_resolved' => ->(scope) { scope.ai_resolved },
+      'ai_abandoned' => ->(scope) { scope.ai_abandoned }
     }.freeze
 
     def initialize(current_user, current_account, params)
@@ -125,9 +115,7 @@ module Custom
       @calls = if ActiveModel::Type::Boolean.new.cast(@params[:attended])
                  @calls.answered
                else
-                 @calls.unanswered.where.not(
-                   "calls.meta->'ai'->>'status' = 'ended' AND calls.meta->'ai'->>'resultado' IS DISTINCT FROM ?", Custom::Call::AI_CALLER_HUNG_UP
-                 )
+                 @calls.unanswered.where.not(id: @calls.ai_resolved.select(:id))
                end
     end
 

@@ -104,6 +104,15 @@ module Custom
     scope :by_conference_sid,        ->(sid) { where("meta->>'conference_sid' = ?", sid) }
     scope :by_twilio_conference_sid, ->(sid) { where("meta->>'twilio_conference_sid' = ?", sid) }
 
+    # The SQL twins of the ai_resolved and ai_abandoned branches of kind_for,
+    # for the call list and the reports. An empty result is a resolution there,
+    # so it has to be one here: IS DISTINCT FROM keeps it, where <> would drop
+    # it. A condition on meta['ai'] is NULL on every call that never went to the
+    # AI, so negate one only by id, never inside a NOT.
+    scope :ai_ended_alone, -> { incoming.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil) }
+    scope :ai_resolved,    -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' IS DISTINCT FROM ?", AI_CALLER_HUNG_UP) }
+    scope :ai_abandoned,   -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' = ?", AI_CALLER_HUNG_UP) }
+
     def self.find_by_provider_call_id(provider, sid)
       find_by(provider: provider, provider_call_id: sid)
     end
