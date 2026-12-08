@@ -5,7 +5,12 @@ module Custom
     # Joins a practice report (COM-1812) to the Chatwoot call it belongs to. The
     # report's callSid is the AI customer's call, never Chatwoot's, so the join
     # is by time: a Training inbox's outbound call to the AI customer, answered
-    # within TIME_WINDOW of the report's respondidaEn, with no report claimed yet.
+    # within TIME_WINDOW of the report's respondidaEn.
+    #
+    # A call that already claimed a report is still a candidate here on purpose:
+    # a retried report must find the same call again so the controller can
+    # answer its idempotent 200, rather than fall through to 425/404 because
+    # the only real candidate was filtered out from under it.
     class TrainingReportMatcher
       pattr_initialize [:origen!, :destino!, :respondida_en!]
 
@@ -37,7 +42,6 @@ module Custom
                     .where(channel_twilio_sms: { phone_number: origen })
                     .where(contacts: { phone_number: destino })
                     .where("channel_twilio_sms.provider_config->>'training' = 'true'")
-                    .where("calls.meta->'training_report' IS NULL")
                     .where(started_at: (respondida_en - TIME_WINDOW)..(respondida_en + TIME_WINDOW))
       end
     end
