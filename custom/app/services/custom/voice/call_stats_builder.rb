@@ -142,25 +142,17 @@ module Custom
       end
 
       # An inbound call the AI ended on its own, with no agent ever on it and a
-      # real resolution — not a caller who simply hung up on it. The same
-      # condition Custom::Call.kind_for uses for 'ai_resolved', minus the
-      # 'colgo_cliente' result that kind_for carves out as 'ai_abandoned'.
+      # real resolution — not a caller who simply hung up on it. Custom::Call's
+      # SQL twin of kind_for's 'ai_resolved', so the bubble and this agree.
       def ai_resolved_calls
-        calls.incoming
-             .where("calls.meta->'ai'->>'status' = 'ended'")
-             .where(accepted_by_agent_id: nil)
-             .where.not("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
+        calls.ai_resolved
       end
 
       # The AI had the call and the caller hung up on it before it resolved or
-      # transferred anything — the same condition kind_for uses for
-      # 'ai_abandoned'. Excluded from ai_resolved_calls above and counted here
-      # instead, so a dropped call never inflates the resolution rate.
+      # transferred anything (kind_for's 'ai_abandoned'). Kept out of
+      # ai_resolved_calls so a dropped call never inflates the resolution rate.
       def ai_abandoned_calls
-        calls.incoming
-             .where("calls.meta->'ai'->>'status' = 'ended'")
-             .where(accepted_by_agent_id: nil)
-             .where("calls.meta->'ai'->>'resultado' = ?", Custom::Call::AI_CALLER_HUNG_UP)
+        calls.ai_abandoned
       end
 
       # The AI asked for a person instead of resolving the call itself,
