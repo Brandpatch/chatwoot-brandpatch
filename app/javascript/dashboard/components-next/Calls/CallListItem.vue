@@ -13,7 +13,7 @@ import {
   VOICE_CALL_FAILURE_REASON,
 } from 'dashboard/components-next/message/constants';
 import CallStatusBadge from './CallStatusBadge.vue';
-import { CALL_KIND } from './constants';
+import { CALL_KIND, AI_HANDOFF_LABEL } from './constants';
 
 const props = defineProps({
   call: {
@@ -36,6 +36,10 @@ const kind = computed(() => props.call.kind);
 const playableRecordingUrl = computed(
   () => props.call.recordingUrl || props.call.aiRecordingUrl
 );
+
+// Set only on a call the AI gave back to the agents. Its badge still says
+// whether a person picked it up; this is what tells it went through the AI.
+const aiHandoff = computed(() => AI_HANDOFF_LABEL[props.call.aiStatus]);
 
 // Only set once the caller has picked a language in the voice IVR's menu
 // (T4); most calls have none, and the badge just doesn't render for those.
@@ -96,8 +100,13 @@ const resultLabel = computed(() => {
   if (kind.value === CALL_KIND.MISSED) {
     // A declined call was missed too, but somebody made that call — saying no
     // agent answered would hide who did.
-    return props.call.endReason === 'agent_rejected' && props.call.agent
-      ? t('CALLS_PAGE.ROW.DECLINED_BY', { agentName: props.call.agent.name })
+    if (props.call.endReason === 'agent_rejected' && props.call.agent) {
+      return t('CALLS_PAGE.ROW.DECLINED_BY', {
+        agentName: props.call.agent.name,
+      });
+    }
+    return aiHandoff.value
+      ? t(`CALLS_PAGE.ROW.${aiHandoff.value.noAgent}`)
       : t('CALLS_PAGE.ROW.NO_AGENT');
   }
   if (kind.value === CALL_KIND.NO_REPLY) {
@@ -146,6 +155,13 @@ const conversationRoute = computed(() => ({
         {{ contactName }}
       </span>
       <CallStatusBadge :kind="kind" class="ms-auto shrink-0" />
+      <span
+        v-if="aiHandoff"
+        v-tooltip.top="t(`CALLS_PAGE.ROW.${aiHandoff.tooltip}`)"
+        class="inline-flex shrink-0"
+      >
+        <Icon icon="i-lucide-bot" class="size-4 text-n-slate-11" />
+      </span>
       <span
         v-if="languageLabel"
         class="text-label-small text-n-slate-11 shrink-0"
@@ -228,6 +244,13 @@ const conversationRoute = computed(() => ({
     >
       <div class="flex items-center gap-x-2 min-w-0 lg:contents py-3.5">
         <CallStatusBadge :kind="kind" class="shrink-0" />
+        <span
+          v-if="aiHandoff"
+          v-tooltip.top="t(`CALLS_PAGE.ROW.${aiHandoff.tooltip}`)"
+          class="inline-flex shrink-0"
+        >
+          <Icon icon="i-lucide-bot" class="size-4 text-n-slate-11" />
+        </span>
         <span
           v-if="languageLabel"
           class="text-label-small text-n-slate-11 shrink-0"

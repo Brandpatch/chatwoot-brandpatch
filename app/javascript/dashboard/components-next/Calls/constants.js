@@ -38,5 +38,14 @@ export const CALL_ACTIVITY_PARAMS = {
   // attended — neither chip recomputes Custom::Call.kind_for on its own.
   with_ai: { ai_status: CALL_KIND.WITH_AI },
   ai_resolved: { ai_status: CALL_KIND.AI_RESOLVED },
+  ai_handed_off: { ai_status: 'ai_handed_off' },
   ai_abandoned: { ai_status: CALL_KIND.AI_ABANDONED },
+};
+
+// meta['ai']['status'] of a call the AI gave back to the agents, mapped to the
+// row's explanation. Such a call keeps an ordinary kind (incoming or missed),
+// since whether a person picked it up is still the kind's to say.
+export const AI_HANDOFF_LABEL = {
+  transferred: { tooltip: 'AI_HANDED_OFF', noAgent: 'NO_AGENT_AFTER_AI' },
+  failed: { tooltip: 'AI_FAILED', noAgent: 'NO_AGENT_AFTER_AI_FAILED' },
 };
