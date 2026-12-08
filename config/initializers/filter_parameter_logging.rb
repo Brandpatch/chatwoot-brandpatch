@@ -6,6 +6,10 @@ Rails.application.config.filter_parameters += [
   :otp_secret, :otp_code, :backup_code, :mfa_token, :otp_backup_codes
 ]
 
+# What the voice AI reports about a call is what the customer said: its summary and its transcript.
+# Matched exactly, so that no other key that merely contains these words is hidden.
+Rails.application.config.filter_parameters += [/\A(transcripcion|resumen)\z/]
+
 # Regex to filter all occurrences of 'token' in keys except for 'website_token'
 filter_regex = /\A(?!.*\bwebsite_token\b).*token/i
 

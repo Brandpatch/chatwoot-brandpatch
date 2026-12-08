@@ -131,7 +131,15 @@
       "JOIN_CALL": "Unirse a la llamada",
       "CALL_BACK": "Llamar de vuelta",
       "TRANSCRIPT_SHOW_MORE": "Mostrar más",
-      "TRANSCRIPT_SHOW_LESS": "Mostrar menos"
+      "TRANSCRIPT_SHOW_LESS": "Mostrar menos",
+      "AI_PART": "Parte con la IA",
+      "AGENT_PART": "Parte con una persona",
+      "WITH_AI": "Con la IA",
+      "WITH_AI_SUBTEXT": "Todavía ningún agente en esta llamada",
+      "AI_RESOLVED": "Resuelta por la IA",
+      "AI_RESOLVED_SUBTEXT": "No hizo falta un agente en esta llamada",
+      "AI_CALLER_HUNG_UP": "El cliente colgó",
+      "AI_CALLER_HUNG_UP_SUBTEXT": "El contacto colgó mientras hablaba con la IA"
     },
     "HEADER": {
       "RESOLVE_ACTION": "Resolver",

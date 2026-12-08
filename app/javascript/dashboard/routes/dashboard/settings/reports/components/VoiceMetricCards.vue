@@ -42,6 +42,18 @@ const cards = computed(() => {
     },
     { key: 'TIME_TO_ANSWER', value: formatSeconds(totals.avgTimeToAnswer) },
     { key: 'MINUTES', value: asCount(totals.callMinutes) },
+    { key: 'AI_RESOLVED', value: asCount(totals.aiResolvedCalls) },
+    { key: 'AI_HANDED_OFF', value: asCount(totals.aiHandedOffCalls) },
+    { key: 'AI_ABANDONED', value: asCount(totals.aiAbandonedCalls) },
+    {
+      key: 'AI_RESOLUTION_RATE',
+      value:
+        totals.aiResolutionRate === null ||
+        totals.aiResolutionRate === undefined
+          ? EMPTY
+          : `${Math.round(totals.aiResolutionRate * 100)}%`,
+    },
+    { key: 'AI_MINUTES', value: asCount(totals.aiMinutes) },
   ];
 });
 </script>

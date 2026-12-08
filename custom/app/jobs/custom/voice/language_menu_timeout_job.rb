@@ -25,6 +25,8 @@ module Custom
         return unless call
         return if call.terminal?
         return unless call.routing_deferred?
+        # Waiting for the AI is not abandoning the menu: the AI can talk for minutes.
+        return if call.ai?
 
         end_provider_leg(call)
         Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('no_answer')

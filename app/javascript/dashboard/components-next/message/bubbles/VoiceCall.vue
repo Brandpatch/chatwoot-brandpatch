@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useStore } from 'vuex';
 import { useMapGetter } from 'dashboard/composables/store';
@@ -17,6 +17,7 @@ import {
 import { useCallActions } from 'dashboard/composables/useCallSession';
 import { useWhatsappCallSession } from 'dashboard/composables/useWhatsappCallSession';
 import { useCallsStore } from 'dashboard/stores/calls';
+import { CALL_KIND } from 'dashboard/components-next/Calls/constants';
 import {
   isOutboundVoiceCallEnabled,
   VOICE_CALL_PROVIDERS,
@@ -89,17 +90,34 @@ const isWhatsapp = computed(
   () => call.value?.provider === VOICE_CALL_PROVIDERS.WHATSAPP
 );
 const acceptedByAgentId = computed(() => call.value?.acceptedByAgentId);
+// Custom::Call#display_kind is the single definition of what a call is called
+// — the AI states it introduces (with_ai, ai_resolved) live only there, so the
+// bubble reads them off `kind` instead of growing its own copy of that logic.
+const isAiActive = computed(() => call.value?.kind === CALL_KIND.WITH_AI);
+const isAiResolved = computed(() => call.value?.kind === CALL_KIND.AI_RESOLVED);
+// The caller hung up on the AI before it resolved or transferred anything
+// (COM-1816) — its own kind, apart from ai_resolved, so a dropped call never
+// reads or counts as one the AI actually solved.
+const didCallerHangUpOnAi = computed(
+  () => call.value?.kind === CALL_KIND.AI_ABANDONED
+);
 // Inbound asks whether anybody actually took the call, not what the provider
 // called it: a caller who hangs up while it rings lands on 'completed' with no
 // agent, and going by the status read that as answered while the call list and
 // the reports counted it missed. Outbound keeps the status, since it always
-// carries the agent who dialled and attendance says nothing there.
-const isMissedInbound = computed(() =>
-  isMissedInboundVoiceCall({
-    status: status.value,
-    hasAgent: acceptedByAgentId.value != null,
-    isInbound: !isOutbound.value,
-  })
+// carries the agent who dialled and attendance says nothing there. A call the
+// AI resolved on its own, or one the caller abandoned on it, is neither: it is
+// not an agent's miss, so both are excluded here and read off isAiResolved/
+// didCallerHangUpOnAi instead (see labelKey/subtext, which check those first).
+const isMissedInbound = computed(
+  () =>
+    !isAiResolved.value &&
+    !didCallerHangUpOnAi.value &&
+    isMissedInboundVoiceCall({
+      status: status.value,
+      hasAgent: acceptedByAgentId.value != null,
+      isInbound: !isOutbound.value,
+    })
 );
 const isFailed = computed(
   () =>
@@ -195,6 +213,14 @@ const handledBy = computed(() =>
 );
 
 const labelKey = computed(() => {
+  // The AI states take precedence over everything else: a call with_ai is
+  // never terminal yet reads nothing like a ringing or in-progress call, and
+  // ai_resolved is a terminal, unattended call that is not a miss.
+  if (isAiActive.value) return 'CONVERSATION.VOICE_CALL.WITH_AI';
+  if (didCallerHangUpOnAi.value) {
+    return 'CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP';
+  }
+  if (isAiResolved.value) return 'CONVERSATION.VOICE_CALL.AI_RESOLVED';
   // Attendance first on purpose: an inbound call nobody took can still be
   // sitting at 'completed', which would otherwise read as "Call ended".
   if (isFailed.value) {
@@ -218,6 +244,14 @@ const labelKey = computed(() => {
 });
 
 const subtext = computed(() => {
+  // Same precedence as labelKey.
+  if (isAiActive.value) return t('CONVERSATION.VOICE_CALL.WITH_AI_SUBTEXT');
+  if (didCallerHangUpOnAi.value) {
+    return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP_SUBTEXT');
+  }
+  if (isAiResolved.value) {
+    return t('CONVERSATION.VOICE_CALL.AI_RESOLVED_SUBTEXT');
+  }
   // Same precedence as labelKey: a missed call parked at 'completed' would
   // otherwise fall into the branch below and print a duration nobody spoke for.
   if (isFailed.value) {
@@ -260,6 +294,9 @@ const subtext = computed(() => {
 });
 
 const iconName = computed(() => {
+  if (isAiActive.value || isAiResolved.value || didCallerHangUpOnAi.value) {
+    return 'i-lucide-bot';
+  }
   if (isMissedInbound.value) return ICON_MAP[VOICE_CALL_STATUS.NO_ANSWER];
   if (ICON_MAP[status.value]) return ICON_MAP[status.value];
   return isOutbound.value
@@ -270,6 +307,9 @@ const iconName = computed(() => {
 // Subtle icon container — matches the design's tonal swatch over the bubble bg.
 // Status drives the accent: teal for live, ruby for missed, neutral otherwise.
 const iconContainerClass = computed(() => {
+  if (isAiActive.value) return 'bg-n-teal-3 text-n-teal-11';
+  if (didCallerHangUpOnAi.value) return 'bg-n-alpha-2 text-n-ruby-9';
+  if (isAiResolved.value) return 'bg-n-slate-3 text-n-slate-11';
   if (status.value === VOICE_CALL_STATUS.IN_PROGRESS) {
     return 'bg-n-teal-3 text-n-teal-11';
   }
@@ -288,6 +328,9 @@ const canJoinCall = computed(() => {
   if (status.value !== VOICE_CALL_STATUS.RINGING) return false;
   if (isOutbound.value) return false;
   if (acceptedByAgentId.value) return false;
+  // The AI has the call: the backend already refuses to let an agent claim it
+  // (CustomExceptions::CallWithAi, 409), so Join would just error out.
+  if (isAiActive.value) return false;
   if (!callSid.value || !inboxId.value || !conversationId.value) return false;
   if (hasActiveCall.value && activeCall.value?.callSid === callSid.value)
     return false;
@@ -295,6 +338,11 @@ const canJoinCall = computed(() => {
   if (assignee?.id && assignee.id !== currentUserId.value) return false;
   return true;
 });
+
+// A call the voice AI took part in keeps what it said in the transcript, so
+// the transcript goes with the AI's own part and the conference recording,
+// which is the agent's, plays without it.
+const hasAi = computed(() => !!call.value?.aiStatus);
 
 const recordingAttachment = computed(() => {
   if (audioAttachment.value) return audioAttachment.value;
@@ -304,8 +352,36 @@ const recordingAttachment = computed(() => {
     dataUrl: url,
     fileType: ATTACHMENT_TYPES.AUDIO,
     extension: 'wav',
+    transcribedText: hasAi.value ? '' : call.value?.transcript || '',
+  };
+});
+
+const aiRecordingAttachment = computed(() => {
+  const url = call.value?.aiRecordingUrl;
+  if (!url) return null;
+  return {
+    dataUrl: url,
+    fileType: ATTACHMENT_TYPES.AUDIO,
+    extension: 'wav',
     transcribedText: call.value?.transcript || '',
   };
+});
+
+// Without a recording of the AI's part, its transcript is still worth showing.
+const aiTranscriptOnly = computed(() =>
+  hasAi.value && !aiRecordingAttachment.value
+    ? call.value?.transcript || ''
+    : ''
+);
+const isAiTranscriptExpanded = ref(false);
+const AI_TRANSCRIPT_PREVIEW_LENGTH = 200;
+const isAiTranscriptLong = computed(
+  () => aiTranscriptOnly.value.length > AI_TRANSCRIPT_PREVIEW_LENGTH
+);
+const displayedAiTranscript = computed(() => {
+  const text = aiTranscriptOnly.value;
+  if (!isAiTranscriptLong.value || isAiTranscriptExpanded.value) return text;
+  return `${text.slice(0, AI_TRANSCRIPT_PREVIEW_LENGTH).trimEnd()}…`;
 });
 
 const handleJoinCall = async () => {
@@ -348,9 +424,15 @@ const handleJoinCall = async () => {
 
 const inbox = computed(() => store.getters['inboxes/getInbox'](inboxId.value));
 
+// Also offered on a call the AI resolved on its own: Cristhian's call is that
+// an agent may still want to follow up even though nobody was left waiting.
+// Same for one the caller abandoned on the AI (COM-1816) — that one left
+// nothing resolved at all, so it is offered the same as any other missed
+// call. isOutboundVoiceCallEnabled is what already keeps this off a WhatsApp
+// inbox — a call there cannot be dialled back at all.
 const canCallBack = computed(
   () =>
-    isMissedInbound.value &&
+    (isMissedInbound.value || isAiResolved.value || didCallerHangUpOnAi.value) &&
     !!inboxId.value &&
     !!conversationId.value &&
     isOutboundVoiceCallEnabled(inbox.value) &&
@@ -429,12 +511,49 @@ const handleCallBack = async () => {
         </div>
       </div>
 
+      <!-- The part with the voice AI: its recording with the transcript, or the transcript alone -->
+      <div
+        v-if="aiRecordingAttachment || aiTranscriptOnly"
+        class="flex flex-col gap-1"
+      >
+        <span class="text-xs font-medium text-n-slate-11">
+          {{ $t('CONVERSATION.VOICE_CALL.AI_PART') }}
+        </span>
+        <AudioChip
+          v-if="aiRecordingAttachment"
+          :attachment="aiRecordingAttachment"
+          show-transcribed-text
+        />
+        <div
+          v-else
+          class="text-n-slate-12 p-3 text-sm bg-n-alpha-1 rounded-lg w-full break-words whitespace-pre-line"
+        >
+          {{ displayedAiTranscript }}
+          <button
+            v-if="isAiTranscriptLong"
+            type="button"
+            class="block mt-1 p-0 border-0 bg-transparent text-n-slate-11 hover:text-n-slate-12 font-medium"
+            @click="isAiTranscriptExpanded = !isAiTranscriptExpanded"
+          >
+            {{
+              isAiTranscriptExpanded
+                ? $t('CONVERSATION.VOICE_CALL.TRANSCRIPT_SHOW_LESS')
+                : $t('CONVERSATION.VOICE_CALL.TRANSCRIPT_SHOW_MORE')
+            }}
+          </button>
+        </div>
+      </div>
+
       <!-- Audio player (when there's a recording) -->
-      <AudioChip
-        v-if="recordingAttachment"
-        :attachment="recordingAttachment"
-        show-transcribed-text
-      />
+      <div v-if="recordingAttachment" class="flex flex-col gap-1">
+        <span
+          v-if="aiRecordingAttachment || aiTranscriptOnly"
+          class="text-xs font-medium text-n-slate-11"
+        >
+          {{ $t('CONVERSATION.VOICE_CALL.AGENT_PART') }}
+        </span>
+        <AudioChip :attachment="recordingAttachment" show-transcribed-text />
+      </div>
 
       <!-- Call back button (missed inbound) -->
       <NextButton

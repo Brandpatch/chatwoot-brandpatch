@@ -16,7 +16,10 @@ module Custom
           # did, and the jobs died in Sidekiq where nobody was looking.
           MAX_RECORDING_BYTES = 200.megabytes
 
-          pattr_initialize [:call!, :recording_sid!, :recording_url!, { recording_duration: nil }]
+          # `attachment` is where the file goes: the conference's recording, or what
+          # the voice AI recorded before it (:brandpatch_ai_recording), which says
+          # nothing about the length or the SID of the call's own recording.
+          pattr_initialize [:call!, :recording_sid!, :recording_url!, { recording_duration: nil, attachment: :recording }]
 
           def perform
             return if recording_sid.blank? || recording_url.blank?
@@ -41,18 +44,24 @@ module Custom
               next if already_attached?
 
               attach_recording!(result)
-              call.recording_sid = recording_sid
-              call.duration_seconds ||= normalized_recording_duration
-              call.save!
+              record_conference_recording! if attachment == :recording
             end
           end
 
+          def record_conference_recording!
+            call.recording_sid = recording_sid
+            call.duration_seconds ||= normalized_recording_duration
+            call.save!
+          end
+
           def already_attached?
+            return call.brandpatch_ai_recording.attached? if attachment == :brandpatch_ai_recording
+
             call.recording.attached? && call.recording_sid.to_s == recording_sid.to_s
           end
 
           def attach_recording!(result)
-            call.recording.attach(
+            call.public_send(attachment).attach(
               io: result.tempfile,
               filename: recording_filename(result),
               content_type: recording_content_type(result)

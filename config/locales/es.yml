@@ -78,6 +78,7 @@ es:
       failed: Registro fallido
     voice:
       call_already_accepted: '%{agent_name} ya está gestionando la llamada.'
+      call_with_ai: 'La IA está atendiendo esta llamada. Le sonará a un agente si quien llama pide una persona.'
     assignment_policy:
       not_found: Assignment policy not found
     attachments:
@@ -252,6 +253,66 @@ es:
       labels: Etiquetas
       conversation_link: Enlace a la conversación
       breached_events: Eventos violados
+    voice_csv:
+      summary: Resumen
+      agent_name: Nombre del agente
+      inbox_name: Nombre de la bandeja
+      received_calls: Llamadas recibidas
+      calls_answered: Atendidas
+      missed_calls: Llamadas perdidas
+      unattended_calls: Llamadas sin atender
+      response_rate: Tasa de respuesta
+      avg_time_to_answer: Tiempo promedio de respuesta (segundos)
+      call_minutes: Minutos en llamadas
+      outbound_calls: Llamadas salientes
+      outbound_call_minutes: Minutos salientes
+      avg_outbound_duration: Promedio de llamada saliente (segundos)
+      notes: Notas privadas
+      resolved_conversations: Conversaciones resueltas
+      ai_resolved_calls: Resueltas por la IA
+      ai_handed_off_calls: Pasadas a una persona por la IA
+      ai_resolution_rate: Tasa de resolución de la IA
+      ai_minutes: Minutos con la IA
+    voice_calls_csv:
+      started_at: Fecha y hora
+      kind: Tipo
+      direction: Dirección
+      caller_number: Desde
+      callee_number: Hacia
+      contact_name: Contacto
+      agent_name: Agente
+      duration_seconds: Duración (segundos)
+      inbox_name: Bandeja
+      conversation_id: Conversación
+      language: Idioma
+      missed_reason: Motivo
+      conversation_url: Enlace a la conversación
+      ai_handled: Atendió la IA
+      ai_handled_yes: 'Sí'
+      ai_handled_no: 'No'
+      ai_resultado: Resultado de la IA
+      ai_motivo: Motivo del traspaso
+      ai_seconds: Segundos con la IA
+      missed_reasons:
+        no_agents_available: Ningún agente disponible
+        agent_no_answer: El agente no contestó
+        agent_rejected: Rechazada por el agente
+        caller_hung_up: El cliente colgó mientras sonaba
+        caller_left_language_menu: El cliente colgó en el menú de idioma
+      kinds:
+        ongoing: En curso
+        incoming: Entrante
+        outgoing: Saliente
+        missed: Perdida
+        no_reply: Sin respuesta
+        failed: Fallida
+        with_ai: Con la IA
+        ai_resolved: Resuelta por la IA
+      ai_resultados:
+        resuelta: Resuelta
+        traspasada: Pasada a una persona
+        colgo_cliente: El cliente colgó
+        error: Error
     default_group_by: día
     csat:
       headers:
@@ -280,6 +341,19 @@ es:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
       language_menu_hangup_note: 'El cliente colgó durante el menú de idioma antes de ser atendido. Devolver la llamada.'
+      ai_report:
+        title: 'Atendió la IA. Resultado: %{result}.'
+        reason: 'Motivo: %{reason}'
+        summary: 'Resumen: %{summary}'
+        result:
+          resuelta: 'resuelta por la IA'
+          traspasada: 'pasó la llamada a una persona'
+          colgo_cliente: 'el cliente colgó'
+          error: 'la IA falló'
+        speaker:
+          cliente: 'Cliente'
+          ia: 'IA'
+        cut: '(interrumpida)'
     messages:
       instagram_story_content: '%{story_sender} te mencionó en la historia: '
       instagram_deleted_story_content: Esta historia ya no está disponible.
