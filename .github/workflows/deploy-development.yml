@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - develop
+      - feature/com-1811-training-inbox-contact
 
 jobs:
   build-and-push:
