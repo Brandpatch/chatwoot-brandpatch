@@ -42,6 +42,20 @@ module Custom
         )
       end
 
+      # [brandpatch] Marks this inbox as the AI voice trainer's practice line
+      # (COM-1811): its outgoing calls go to the practice customer and its
+      # inbound calls get a short rejection instead of routing. Set once by
+      # console/seed, not exposed in the dashboard.
+      def training?
+        provider_config['training'] == true
+      end
+
+      def training=(value)
+        self.provider_config = (provider_config || {}).merge(
+          'training' => ActiveModel::Type::Boolean.new.cast(value)
+        )
+      end
+
       # [brandpatch] The share of the Spanish calls of this inbox that the voice
       # AI answers, from 0 (off, the default) to 100. Saved like the other voice
       # settings, in provider_config.

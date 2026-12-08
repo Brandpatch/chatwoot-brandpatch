@@ -61,6 +61,8 @@ module Custom
             inbox = Current.account.inboxes.find(params[:inbox_id])
             # WhatsApp inboxes only receive calls: Twilio rejects an outgoing one from a whatsapp: number.
             raise ActiveRecord::RecordNotFound unless inbox.channel_type == 'Channel::TwilioSms' && inbox.channel.sms? && inbox.channel.voice_enabled?
+            # The training inbox (COM-1811) only calls the practice customer, never a lead.
+            raise ActiveRecord::RecordNotFound if inbox.channel.training?
 
             inbox
           end

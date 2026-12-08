@@ -4,12 +4,15 @@ module Custom
   class CallFinder
     RESULTS_PER_PAGE = 25
 
-    # 'active' is a call the AI currently has; the other two are Custom::Call's
-    # SQL twins of kind_for, so a chip lists exactly the calls the bubble labels
-    # that way.
+    # 'active' is a call the AI currently has; ai_resolved and ai_abandoned are
+    # Custom::Call's SQL twins of kind_for, so a chip lists exactly the calls the
+    # bubble labels that way. ai_handed_off is every call that came back from
+    # the AI to the agents, asked for or because the voice server failed: its
+    # kind stays whatever the agents made of it, so it has no kind of its own.
     AI_STATUS_FILTERS = {
       'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
       'ai_resolved' => ->(scope) { scope.ai_resolved },
+      'ai_handed_off' => ->(scope) { scope.where("calls.meta->'ai'->>'status' IN ('transferred', 'failed')") },
       'ai_abandoned' => ->(scope) { scope.ai_abandoned }
     }.freeze
 
