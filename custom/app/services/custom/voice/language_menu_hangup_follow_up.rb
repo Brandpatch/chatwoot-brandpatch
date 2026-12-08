@@ -27,10 +27,11 @@ module Custom
       private
 
       # routing_deferred is only ever cleared once an agent has been reserved, so
-      # a call that still has it when it ends never got past the menu. A
-      # provider failure is not a caller giving up.
+      # a call that still has it when it ends never got past the menu, unless it
+      # went to the voice AI, which keeps it too: that call was never in the
+      # menu when it ended. A provider failure is not a caller giving up.
       def left_in_language_menu?
-        call.incoming? && call.routing_deferred? && %w[completed no_answer].include?(call.status)
+        call.incoming? && call.routing_deferred? && !call.ai? && %w[completed no_answer].include?(call.status)
       end
 
       def assign_to_online_agent!(conversation)

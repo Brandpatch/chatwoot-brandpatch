@@ -82,6 +82,9 @@ module Custom
     belongs_to :current_ring_agent, class_name: 'User', optional: true
 
     has_one_attached :recording
+    # What the voice AI recorded of the call, before the agents. Named apart from
+    # :recording, which is the conference's, and from anything Enterprise uses.
+    has_one_attached :brandpatch_ai_recording
 
     validates :provider_call_id, presence: true
     validates :provider, presence: true
@@ -100,6 +103,15 @@ module Custom
     scope :active,                   -> { where.not(status: TERMINAL_STATUSES) }
     scope :by_conference_sid,        ->(sid) { where("meta->>'conference_sid' = ?", sid) }
     scope :by_twilio_conference_sid, ->(sid) { where("meta->>'twilio_conference_sid' = ?", sid) }
+
+    # The SQL twins of the ai_resolved and ai_abandoned branches of kind_for,
+    # for the call list and the reports. An empty result is a resolution there,
+    # so it has to be one here: IS DISTINCT FROM keeps it, where <> would drop
+    # it. A condition on meta['ai'] is NULL on every call that never went to the
+    # AI, so negate one only by id, never inside a NOT.
+    scope :ai_ended_alone, -> { incoming.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil) }
+    scope :ai_resolved,    -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' IS DISTINCT FROM ?", AI_CALLER_HUNG_UP) }
+    scope :ai_abandoned,   -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' = ?", AI_CALLER_HUNG_UP) }
 
     def self.find_by_provider_call_id(provider, sid)
       find_by(provider: provider, provider_call_id: sid)
@@ -189,10 +201,56 @@ module Custom
     # pickup query for good instead of just while this call is in the menu.
     def routing_deferred? = ActiveModel::Type::Boolean.new.cast(routing_deferred)
 
+    # The part of the call that the voice AI answers (COM-1692) lives in
+    # meta['ai']. Its status is 'active' while the AI has the call, 'transferred'
+    # or 'failed' once the call went back to the agents (the AI asked for a person,
+    # or the voice server did not report and was gone), and 'ended' when the call
+    # finished with the AI. A call with the AI stays routing_deferred, so the
+    # router and the queue leave it alone, exactly as they do in the language menu.
+    def ai? = meta['ai'].present?
+    def ai_active? = meta.dig('ai', 'status') == 'active'
+
+    # What the AI's own report said happened: 'resuelta', 'traspasada',
+    # 'colgo_cliente' or 'error'. ai_status alone cannot tell 'resuelta' apart
+    # from 'colgo_cliente' — both just end the call ('ended') — so the bubble
+    # and the call list read this to tell "resolved" from "caller hung up".
+    def ai_resultado = meta.dig('ai', 'resultado')
+
+    # Written under the row lock so the keys of the AI never overwrite each
+    # other: the return from the AI and its report come from different requests.
+    #
+    # Touching the message is what makes the bubble pick up the new kind/
+    # ai_status without a reload: Message#after_update_commit is the dispatcher
+    # for message.updated, and a Call update on its own never reaches it — Call
+    # is its own table, not a column on Message.
+    def merge_ai!(attrs)
+      with_lock { update!(meta: meta.merge('ai' => (meta['ai'] || {}).merge(attrs.stringify_keys))) }
+      message&.touch
+    end
+
+    # True only for the first report of the call: the voice server sends the same
+    # one again when it does not get the answer. The result is kept right away
+    # because ai_return reads it to tell a call the AI passed to a person from one
+    # that failed, and it can run before the job that stores the rest.
+    def claim_ai_report!(result)
+      with_lock do
+        next false if meta.dig('ai', 'report_received_at')
+
+        update!(meta: meta.merge('ai' => meta['ai'].merge('report_received_at' => Time.current.iso8601, 'resultado' => result)))
+        true
+      end
+    end
+
     # The row-level twin of ANSWERED_SQL, for a record already in memory. Kept
     # next to it on purpose: a scope filters with the SQL and anything holding
     # a call asks this, so the two have to say the same thing.
     def answered? = accepted_by_agent_id.present? && status != 'rejected'
+
+    # The one value of meta['ai']['resultado'] that is not a resolution: the
+    # caller hung up while the AI still had the call, before it transferred or
+    # answered anything. Kept apart from 'resuelta' so a dropped call never
+    # counts as one the AI actually solved (COM-1816).
+    AI_CALLER_HUNG_UP = 'colgo_cliente'
 
     # What a call is called once it is over, which is not what the provider
     # called it: 'ongoing', 'incoming', 'outgoing', 'missed', 'no_reply' or
@@ -207,6 +265,20 @@ module Custom
     #
     # The order matters and each branch is a real case:
     #
+    # - with_ai: the voice AI has the call right now. Checked before the
+    #   terminal/ongoing split below because a call with the AI is never
+    #   terminal from Twilio's own status (it is still routing_deferred), but
+    #   it would otherwise fall into the generic 'ongoing' bucket and look no
+    #   different from a call ringing for an agent.
+    # - ai_abandoned: an inbound call the AI ended on its own, but only because
+    #   the caller hung up on it (ai_resultado == 'colgo_cliente'), not because
+    #   it resolved or transferred anything. Checked before ai_resolved so a
+    #   dropped call never counts as a resolution.
+    # - ai_resolved: an inbound call the AI ended on its own (meta['ai']['status']
+    #   == 'ended'), with no agent on it, for any other result. A call the AI
+    #   transferred keeps going through the branches below as normal: answered
+    #   becomes 'incoming', and a caller who hangs up waiting after the
+    #   handoff is still a real miss.
     # - not terminal yet: it is on the phone right now, whichever way it went.
     # - failed: the call never connected at all, which is its own answer.
     # - no_answer: nobody picked up. Inbound that is the agents' miss; outbound
@@ -218,13 +290,19 @@ module Custom
     #
     # Outbound never reaches the missed branch: it always carries the agent who
     # dialled it.
-    def display_kind = self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: accepted_by_agent_id)
+    def display_kind
+      self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: accepted_by_agent_id,
+                           ai_status: ai_status, ai_resultado: ai_resultado)
+    end
 
-    # The same answer from the three columns that decide it, so the CSV export
+    # The same answer from the five columns that decide it, so the CSV export
     # can label thousands of rows without building a Call for each. Answered is
     # the definition of #answered? and ANSWERED_SQL, written out.
-    def self.kind_for(status:, direction:, accepted_by_agent_id:)
+    def self.kind_for(status:, direction:, accepted_by_agent_id:, ai_status: nil, ai_resultado: nil)
       incoming = direction == 'incoming'
+      return 'with_ai' if ai_status == 'active'
+      return 'ai_abandoned' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank? && ai_resultado == AI_CALLER_HUNG_UP
+      return 'ai_resolved' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank?
       return 'ongoing' unless TERMINAL_STATUSES.include?(status)
       return 'failed' if status == 'failed'
       return incoming ? 'missed' : 'no_reply' if status == 'no_answer'
@@ -281,6 +359,14 @@ module Custom
       Rails.application.routes.url_helpers.rails_blob_url(recording)
     end
 
+    def ai_recording_url
+      return nil unless brandpatch_ai_recording.attached?
+
+      Rails.application.routes.url_helpers.rails_blob_url(brandpatch_ai_recording)
+    end
+
+    def ai_status = meta.dig('ai', 'status')
+
     # An unmapped code still gets an answer rather than nothing: UNREACHABLE is
     # vague but true, and the raw code stays in meta for whoever has to find out
     # what it was.
@@ -297,6 +383,12 @@ module Custom
         provider: provider,
         direction: direction,
         status: display_status,
+        # What the bubble and the call list call this call — see
+        # Custom::Call#display_kind. Read off it here too so a call the AI
+        # took or resolved reads the same inside the conversation as it does
+        # in the Calls list; this hash is this message's own, separate copy
+        # of what _call.json.jbuilder serves to the list.
+        kind: display_kind,
         language: language,
         duration_seconds: duration_seconds,
         end_reason: end_reason,
@@ -310,6 +402,9 @@ module Custom
         from_number: from_number,
         to_number: to_number,
         recording_url: recording_url,
+        ai_recording_url: ai_recording_url,
+        ai_status: ai_status,
+        ai_resultado: ai_resultado,
         transcript: transcript
       }
     end

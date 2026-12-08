@@ -95,6 +95,7 @@ en:
     voice:
       call_already_accepted: '%{agent_name} is already handling the call.'
       call_already_ended: 'This call has already ended.'
+      call_with_ai: 'The AI is answering this call. It will ring an agent if the caller asks for a person.'
     assignment_policy:
       not_found: Assignment policy not found
     attachments:
@@ -248,6 +249,10 @@ en:
       avg_outbound_duration: Avg outgoing call (seconds)
       notes: Private notes
       resolved_conversations: Resolved conversations
+      ai_resolved_calls: Resolved by the AI
+      ai_handed_off_calls: Handed off by the AI
+      ai_resolution_rate: AI resolution rate
+      ai_minutes: Minutes with the AI
     voice_calls_csv:
       started_at: Date and time
       kind: Type
@@ -262,6 +267,12 @@ en:
       language: Language
       missed_reason: Reason
       conversation_url: Conversation link
+      ai_handled: Answered by the AI
+      ai_handled_yes: 'Yes'
+      ai_handled_no: 'No'
+      ai_resultado: AI outcome
+      ai_motivo: Handoff reason
+      ai_seconds: Seconds with the AI
       missed_reasons:
         no_agents_available: No agents available
         agent_no_answer: Agent did not answer
@@ -275,6 +286,13 @@ en:
         missed: Missed
         no_reply: No reply
         failed: Failed
+        with_ai: With the AI
+        ai_resolved: Resolved by the AI
+      ai_resultados:
+        resuelta: Resolved
+        traspasada: Handed off to a person
+        colgo_cliente: Caller hung up
+        error: Error
       directions:
         incoming: Incoming
         outgoing: Outgoing
@@ -348,6 +366,19 @@ en:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
       language_menu_hangup_note: 'The customer hung up during the language menu before being answered. Call them back.'
+      ai_report:
+        title: 'The AI answered this call. Result: %{result}.'
+        reason: 'Reason: %{reason}'
+        summary: 'Summary: %{summary}'
+        result:
+          resuelta: 'resolved by the AI'
+          traspasada: 'passed to a person'
+          colgo_cliente: 'the caller hung up'
+          error: 'the AI failed'
+        speaker:
+          cliente: 'Customer'
+          ia: 'AI'
+        cut: '(interrupted)'
     messages:
       instagram_story_content: '%{story_sender} mentioned you in the story: '
       instagram_deleted_story_content: This story is no longer available.

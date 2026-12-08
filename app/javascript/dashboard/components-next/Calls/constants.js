@@ -13,6 +13,9 @@ export const CALL_KIND = {
   MISSED: 'missed',
   NO_REPLY: 'no_reply',
   FAILED: 'failed',
+  WITH_AI: 'with_ai',
+  AI_RESOLVED: 'ai_resolved',
+  AI_ABANDONED: 'ai_abandoned',
 };
 
 // Filter chips map to the status/direction params supported by CallFinder.
@@ -31,4 +34,18 @@ export const CALL_ACTIVITY_PARAMS = {
   incoming: { direction: VOICE_CALL_DIRECTION.INBOUND },
   outgoing: { direction: VOICE_CALL_DIRECTION.OUTBOUND },
   in_progress: { status: VOICE_CALL_STATUS.IN_PROGRESS },
+  // Read off CallFinder's ai_status param directly, same as missed reads off
+  // attended — neither chip recomputes Custom::Call.kind_for on its own.
+  with_ai: { ai_status: CALL_KIND.WITH_AI },
+  ai_resolved: { ai_status: CALL_KIND.AI_RESOLVED },
+  ai_handed_off: { ai_status: 'ai_handed_off' },
+  ai_abandoned: { ai_status: CALL_KIND.AI_ABANDONED },
+};
+
+// meta['ai']['status'] of a call the AI gave back to the agents, mapped to the
+// row's explanation. Such a call keeps an ordinary kind (incoming or missed),
+// since whether a person picked it up is still the kind's to say.
+export const AI_HANDOFF_LABEL = {
+  transferred: { tooltip: 'AI_HANDED_OFF', noAgent: 'NO_AGENT_AFTER_AI' },
+  failed: { tooltip: 'AI_FAILED', noAgent: 'NO_AGENT_AFTER_AI_FAILED' },
 };

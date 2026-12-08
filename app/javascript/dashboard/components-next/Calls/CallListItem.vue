@@ -13,7 +13,7 @@ import {
   VOICE_CALL_FAILURE_REASON,
 } from 'dashboard/components-next/message/constants';
 import CallStatusBadge from './CallStatusBadge.vue';
-import { CALL_KIND } from './constants';
+import { CALL_KIND, AI_HANDOFF_LABEL } from './constants';
 
 const props = defineProps({
   call: {
@@ -29,6 +29,17 @@ const route = useRoute();
 // and a second implementation of "was this missed" is how the list and the file
 // end up disagreeing. See Custom::Call#display_kind.
 const kind = computed(() => props.call.kind);
+
+// A call the AI resolved on its own has no agent recording, only its own —
+// falling back to it is what lets the row still play something instead of
+// going silent just because no agent ever picked up.
+const playableRecordingUrl = computed(
+  () => props.call.recordingUrl || props.call.aiRecordingUrl
+);
+
+// Set only on a call the AI gave back to the agents. Its badge still says
+// whether a person picked it up; this is what tells it went through the AI.
+const aiHandoff = computed(() => AI_HANDOFF_LABEL[props.call.aiStatus]);
 
 // Only set once the caller has picked a language in the voice IVR's menu
 // (T4); most calls have none, and the badge just doesn't render for those.
@@ -80,11 +91,22 @@ const resultLabel = computed(() => {
   const failureKey = FAILURE_LABEL_KEY[props.call.failureReason];
   if (failureKey) return t(`CONVERSATION.VOICE_CALL.${failureKey}`);
 
+  if (kind.value === CALL_KIND.AI_ABANDONED) {
+    return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP');
+  }
+  if (kind.value === CALL_KIND.AI_RESOLVED) {
+    return t('CONVERSATION.VOICE_CALL.AI_RESOLVED');
+  }
   if (kind.value === CALL_KIND.MISSED) {
     // A declined call was missed too, but somebody made that call — saying no
     // agent answered would hide who did.
-    return props.call.endReason === 'agent_rejected' && props.call.agent
-      ? t('CALLS_PAGE.ROW.DECLINED_BY', { agentName: props.call.agent.name })
+    if (props.call.endReason === 'agent_rejected' && props.call.agent) {
+      return t('CALLS_PAGE.ROW.DECLINED_BY', {
+        agentName: props.call.agent.name,
+      });
+    }
+    return aiHandoff.value
+      ? t(`CALLS_PAGE.ROW.${aiHandoff.value.noAgent}`)
       : t('CALLS_PAGE.ROW.NO_AGENT');
   }
   if (kind.value === CALL_KIND.NO_REPLY) {
@@ -134,6 +156,13 @@ const conversationRoute = computed(() => ({
       </span>
       <CallStatusBadge :kind="kind" class="ms-auto shrink-0" />
       <span
+        v-if="aiHandoff"
+        v-tooltip.top="t(`CALLS_PAGE.ROW.${aiHandoff.tooltip}`)"
+        class="inline-flex shrink-0"
+      >
+        <Icon icon="i-lucide-bot" class="size-4 text-n-slate-11" />
+      </span>
+      <span
         v-if="languageLabel"
         class="text-label-small text-n-slate-11 shrink-0"
       >
@@ -172,18 +201,18 @@ const conversationRoute = computed(() => ({
         {{ call.inbox.name }}
       </span>
       <span
-        v-if="!call.recordingUrl"
+        v-if="!playableRecordingUrl"
         class="ms-auto shrink-0 text-label-small text-n-slate-11 tabular-nums"
       >
         {{ createdAtLabel }}
       </span>
     </div>
     <div
-      v-if="call.recordingUrl"
+      v-if="playableRecordingUrl"
       class="flex items-center gap-2 min-w-0 justify-between"
     >
       <AudioPlayer
-        :src="call.recordingUrl"
+        :src="playableRecordingUrl"
         :fallback-duration="call.durationSeconds || 0"
         class="flex-1 sm:flex-[0.7] min-w-0"
       />
@@ -215,6 +244,13 @@ const conversationRoute = computed(() => ({
     >
       <div class="flex items-center gap-x-2 min-w-0 lg:contents py-3.5">
         <CallStatusBadge :kind="kind" class="shrink-0" />
+        <span
+          v-if="aiHandoff"
+          v-tooltip.top="t(`CALLS_PAGE.ROW.${aiHandoff.tooltip}`)"
+          class="inline-flex shrink-0"
+        >
+          <Icon icon="i-lucide-bot" class="size-4 text-n-slate-11" />
+        </span>
         <span
           v-if="languageLabel"
           class="text-label-small text-n-slate-11 shrink-0"
@@ -256,8 +292,8 @@ const conversationRoute = computed(() => ({
         </span>
       </div>
       <AudioPlayer
-        v-if="call.recordingUrl"
-        :src="call.recordingUrl"
+        v-if="playableRecordingUrl"
+        :src="playableRecordingUrl"
         :fallback-duration="call.durationSeconds || 0"
         class="w-auto min-w-44 shrink mx-auto"
       />

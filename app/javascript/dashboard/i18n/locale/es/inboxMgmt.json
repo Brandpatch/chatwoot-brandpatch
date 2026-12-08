@@ -689,6 +689,11 @@
         "LABEL": "Preguntar idioma a quien llama",
         "DESCRIPTION": "Reproducir un menú corto antes de hacer sonar a los agentes, preguntando si prefiere español o inglés. La llamada se enruta después a agentes que hablen ese idioma."
       },
+      "VOICE_AI_PERCENT": {
+        "LABEL": "Llamadas en español que atiende la IA (%)",
+        "DESCRIPTION": "Porcentaje de las llamadas en español que atiende la IA de voz en lugar de hacer sonar a los agentes: 0 la apaga y 100 le manda todas. Solo aplica a quien marca 1 en el menú de idioma, o a todas las llamadas si esta bandeja no tiene menú. El mismo cliente cae siempre del mismo lado, y al subir el porcentaje solo se suman clientes.",
+        "PLACEHOLDER": "0"
+      },
       "RING_TIMEOUT": {
         "LABEL": "Tiempo de timbre por agente (segundos)",
         "DESCRIPTION": "Cuánto suena la llamada en cada agente antes de pasar al siguiente agente disponible. Por defecto: 30 segundos.",

@@ -4,6 +4,18 @@ module Custom
   class CallFinder
     RESULTS_PER_PAGE = 25
 
+    # 'active' is a call the AI currently has; ai_resolved and ai_abandoned are
+    # Custom::Call's SQL twins of kind_for, so a chip lists exactly the calls the
+    # bubble labels that way. ai_handed_off is every call that came back from
+    # the AI to the agents, asked for or because the voice server failed: its
+    # kind stays whatever the agents made of it, so it has no kind of its own.
+    AI_STATUS_FILTERS = {
+      'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
+      'ai_resolved' => ->(scope) { scope.ai_resolved },
+      'ai_handed_off' => ->(scope) { scope.where("calls.meta->'ai'->>'status' IN ('transferred', 'failed')") },
+      'ai_abandoned' => ->(scope) { scope.ai_abandoned }
+    }.freeze
+
     def initialize(current_user, current_account, params)
       @current_user = current_user
       @current_account = current_account
@@ -29,6 +41,7 @@ module Custom
         filter_by_inbox
         filter_by_agent
         filter_by_date_range
+        filter_by_ai_status
         @calls
       end
     end
@@ -91,11 +104,27 @@ module Custom
     # while it rings lands on 'completed' with nobody on it. Only terminal calls
     # can be judged, since a ringing one has not failed to be attended yet.
     # Shares Custom::Call's definition so this list and the reports agree.
+    #
+    # A call the AI resolved on its own has no agent either, so .unanswered
+    # alone would put it on the Missed tab — it is excluded here the same way
+    # Custom::Voice::CallStatsBuilder#unattended_calls excludes it. A call the
+    # caller abandoned on the AI (COM-1816) is NOT excluded: nobody solved
+    # anything there either, so it belongs on the Missed tab same as any other
+    # unattended call.
     def filter_by_attendance
       return if @params[:attended].blank?
 
       @calls = @calls.where(status: Custom::Call::TERMINAL_STATUSES)
-      @calls = ActiveModel::Type::Boolean.new.cast(@params[:attended]) ? @calls.answered : @calls.unanswered
+      @calls = if ActiveModel::Type::Boolean.new.cast(@params[:attended])
+                 @calls.answered
+               else
+                 @calls.unanswered.where.not(id: @calls.ai_resolved.select(:id))
+               end
+    end
+
+    def filter_by_ai_status
+      filter = AI_STATUS_FILTERS[@params[:ai_status]]
+      @calls = filter.call(@calls) if filter
     end
 
     def filter_by_direction

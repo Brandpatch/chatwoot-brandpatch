@@ -48,6 +48,10 @@
       "INCOMING": "Incoming",
       "OUTGOING": "Outgoing",
       "IN_PROGRESS": "In progress",
+      "WITH_AI": "With the AI",
+      "AI_RESOLVED": "Resolved by the AI",
+      "AI_HANDED_OFF": "Passed to a person by the AI",
+      "AI_ABANDONED": "Caller hung up on the AI",
       "ASSIGNEE": "Assignee",
       "ALL_ASSIGNEES": "All assignees",
       "MORE_FILTERS": "More filters",
@@ -60,7 +64,10 @@
       "OUTGOING": "Outgoing",
       "MISSED": "Missed",
       "NO_REPLY": "No reply",
-      "FAILED": "Failed"
+      "FAILED": "Failed",
+      "WITH_AI": "With the AI",
+      "AI_RESOLVED": "Resolved by the AI",
+      "AI_ABANDONED": "Caller hung up on the AI"
     },
     "ROW": {
       "PICKED_BY": "Picked by",
@@ -69,6 +76,10 @@
       "RINGING": "Ringing",
       "IN_PROGRESS": "In progress",
       "NO_AGENT": "No agent answered this call",
+      "NO_AGENT_AFTER_AI": "The AI passed it to a person; no agent answered",
+      "NO_AGENT_AFTER_AI_FAILED": "The AI could not take it; no agent answered",
+      "AI_HANDED_OFF": "The AI passed it to a person",
+      "AI_FAILED": "The AI could not take it and passed it to a person",
       "DECLINED_BY": "Declined by {agentName}",
       "NO_CONTACT_ANSWER": "Contact did not answer",
       "FAILED": "This call could not be connected",

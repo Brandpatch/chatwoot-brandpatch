@@ -625,10 +625,14 @@ Rails.application.routes.draw do
 
     post '/twilio/voice/custom/call/:phone',              to: 'custom/twilio/voice#call_twiml',        as: :custom_twilio_voice_call
     post '/twilio/voice/custom/language/:phone',          to: 'custom/twilio/voice#language',          as: :custom_twilio_voice_language
+    post '/twilio/voice/custom/ai_return/:phone',         to: 'custom/twilio/voice#ai_return',         as: :custom_twilio_voice_ai_return
     post '/twilio/voice/custom/status/:phone',            to: 'custom/twilio/voice#status',            as: :custom_twilio_voice_status
     post '/twilio/voice/custom/conference_status/:phone', to: 'custom/twilio/voice#conference_status', as: :custom_twilio_voice_conference_status
     post '/twilio/voice/custom/recording_status/:phone',  to: 'custom/twilio/voice#recording_status',  as: :custom_twilio_voice_recording_status
     post '/twilio/voice/custom/amd_status/:phone',        to: 'custom/twilio/voice#amd_status',        as: :custom_twilio_voice_amd_status
+
+    # Not Twilio's: the voice server reports the calls it handled (COM-1742).
+    post '/voice_ai/report', to: 'custom/voice_ai/reports#create', as: :custom_voice_ai_report
   end
 
   # ----------------------------------------------------------------------

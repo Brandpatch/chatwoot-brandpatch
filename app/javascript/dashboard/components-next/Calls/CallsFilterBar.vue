@@ -41,10 +41,22 @@ const ACTIVITY_ICONS = {
   incoming: 'i-lucide-phone-incoming',
   outgoing: 'i-lucide-phone-outgoing',
   in_progress: 'i-lucide-phone-call',
+  with_ai: 'i-lucide-bot',
+  ai_resolved: 'i-lucide-bot',
+  ai_handed_off: 'i-lucide-bot',
+  ai_abandoned: 'i-lucide-bot-off',
 };
 
 const BASE_ACTIVITIES = ['missed', 'no_reply'];
-const OTHER_ACTIVITIES = ['incoming', 'outgoing', 'in_progress'];
+const OTHER_ACTIVITIES = [
+  'incoming',
+  'outgoing',
+  'in_progress',
+  'with_ai',
+  'ai_resolved',
+  'ai_handed_off',
+  'ai_abandoned',
+];
 
 // A single open-menu identifier keeps the three dropdowns mutually exclusive:
 // opening one closes the others without any cross-wiring.

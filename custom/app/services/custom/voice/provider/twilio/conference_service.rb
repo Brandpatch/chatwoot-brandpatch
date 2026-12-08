@@ -54,6 +54,8 @@ module Custom
           # assigned to somebody who never talked. The conference webhook's own
           # claim path has always checked this; only the click path did not.
           def claim_call!(user)
+            raise CustomExceptions::CallWithAi if call.ai_active?
+
             reject_absent_caller! if Custom::Voice::CallerPresence.absent?(call)
 
             call.with_lock do

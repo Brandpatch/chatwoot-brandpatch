@@ -38,6 +38,18 @@ const KIND_CONFIG = {
     icon: 'i-lucide-phone-off',
     class: 'bg-n-ruby-3 text-n-ruby-11',
   },
+  [CALL_KIND.WITH_AI]: {
+    icon: 'i-lucide-bot',
+    class: 'bg-n-teal-3 text-n-teal-11',
+  },
+  [CALL_KIND.AI_RESOLVED]: {
+    icon: 'i-lucide-bot',
+    class: 'bg-n-slate-3 text-n-slate-11',
+  },
+  [CALL_KIND.AI_ABANDONED]: {
+    icon: 'i-lucide-bot-off',
+    class: 'bg-n-amber-3 text-n-amber-11',
+  },
 };
 
 const config = computed(() => KIND_CONFIG[props.kind]);
