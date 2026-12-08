@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - release/voz-ia
+      - feature/com-1812-training-report-note
 
 jobs:
   build-and-push:
