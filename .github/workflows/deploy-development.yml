@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - release/voz-ia
+      - feature/com-1862-missed-tab-non-ai-calls
 
 jobs:
   build-and-push:
