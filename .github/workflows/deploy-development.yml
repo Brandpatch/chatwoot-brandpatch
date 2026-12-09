@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - release/voz-ia
+      - feature/com-1813-delete-ai-recordings
 
 jobs:
   build-and-push:
