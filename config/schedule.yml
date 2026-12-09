@@ -68,6 +68,14 @@ remove_old_notification_job:
   class: 'Notification::RemoveOldNotificationJob'
   queue: purgable
 
+# executed daily at 0200 UTC
+# deletes the Training inbox's own practice recordings once they are older
+# than 30 days (COM-1813); real calls with customers are never touched
+delete_old_training_recordings_job:
+  cron: '0 2 * * *'
+  class: 'Custom::Voice::DeleteOldTrainingRecordingsJob'
+  queue: scheduled_jobs
+
 # executed every 12 hours
 # to remove orphan conversations without contact
 remove_orphan_conversations_job:
