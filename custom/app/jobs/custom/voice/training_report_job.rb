@@ -32,10 +32,18 @@ module Custom
       def perform(call_id, report, ambiguous: false)
         call = Custom::Call.find(call_id)
         call.update!(transcript: transcript_text(report['transcripcion'])) if report['transcripcion'].present?
+        save_cost!(call, report)
         add_note!(call, report, ambiguous: ambiguous)
       end
 
       private
+
+      def save_cost!(call, report)
+        cost = { 'costo_usd' => report['costoUsd'], 'costo_evaluacion_usd' => report['costoEvaluacionUsd'] }.compact
+        return if cost.empty?
+
+        call.update!(meta: call.meta.merge('training_report' => call.meta['training_report'].merge(cost)))
+      end
 
       def transcript_text(turns)
         turns.map do |turn|
