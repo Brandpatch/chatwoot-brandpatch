@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - release/voz-ia
+      - feature/com-1814-training-cost-in-note
 
 jobs:
   build-and-push:
