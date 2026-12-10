@@ -66,15 +66,7 @@ module Custom
         lines << "Práctica: #{escenario['titulo']} (nivel #{NIVEL_LABEL.fetch(escenario['nivel'], escenario['nivel'])})" if escenario
         lines << "Duración: #{report['segundos'].to_i} segundos"
         lines << "Resultado: #{RESULTADO_LABEL.fetch(report['resultado'], report['resultado'])}"
-        lines << cost_line(report) if report['costoUsd'].present? || report['costoEvaluacionUsd'].present?
         lines
-      end
-
-      def cost_line(report)
-        parts = []
-        parts << "llamada $#{format('%.4f', report['costoUsd'])}" if report['costoUsd'].present?
-        parts << "evaluación $#{format('%.4f', report['costoEvaluacionUsd'])}" if report['costoEvaluacionUsd'].present?
-        "Costo: #{parts.join(', ')}"
       end
 
       def evaluation_lines(evaluacion)
