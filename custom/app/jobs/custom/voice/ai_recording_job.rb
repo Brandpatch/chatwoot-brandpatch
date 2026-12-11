@@ -6,6 +6,10 @@ module Custom
     # voice server records through Twilio and tells us the recording's SID in its
     # report, but in a handoff the recording is stopped at that very moment and
     # Twilio is still preparing the file, so this asks again until it is ready.
+    #
+    # The voice server records the caller and the AI on separate channels so its
+    # analysis can measure pauses per side (COM-1735). Played as is, each voice
+    # comes out of a single earphone, so we ask Twilio for the mixed mono file.
     class AiRecordingJob < ApplicationJob
       queue_as :low
 
@@ -22,7 +26,7 @@ module Custom
         Custom::Voice::Provider::Twilio::RecordingAttachmentService.new(
           call: call,
           recording_sid: recording_sid,
-          recording_url: "https://api.twilio.com#{recording.uri.delete_suffix('.json')}.wav",
+          recording_url: "https://api.twilio.com#{recording.uri.delete_suffix('.json')}.wav?RequestedChannels=1",
           attachment: :brandpatch_ai_recording
         ).perform
       end
