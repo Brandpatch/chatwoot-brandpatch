@@ -7,5 +7,6 @@ module Custom::TriggerScheduledItemsJob
     super
     Custom::Sla::TriggerSlasForAccountsJob.perform_later
     Custom::Voice::ReconcileStuckCallsJob.perform_later
+    Custom::Voice::ReconcileAbandonedTrainingConferencesJob.perform_later
   end
 end
