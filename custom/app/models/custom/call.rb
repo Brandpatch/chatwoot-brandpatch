@@ -241,6 +241,20 @@ module Custom
       end
     end
 
+    # A Training inbox's outbound call (COM-1811) claims the voice server's
+    # practice report (COM-1812) the first time it arrives. The report's own
+    # callSid is the AI customer's call, not this one, so the join is by time
+    # — see Custom::Voice::TrainingReportMatcher — and this is what keeps a
+    # retried report from being joined, and noted, twice.
+    def claim_training_report!
+      with_lock do
+        next false if meta['training_report'].present?
+
+        update!(meta: meta.merge('training_report' => { 'received_at' => Time.current.iso8601 }))
+        true
+      end
+    end
+
     # The row-level twin of ANSWERED_SQL, for a record already in memory. Kept
     # next to it on purpose: a scope filters with the SQL and anything holding
     # a call asks this, so the two have to say the same thing.

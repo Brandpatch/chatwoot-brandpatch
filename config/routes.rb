@@ -633,6 +633,10 @@ Rails.application.routes.draw do
 
     # Not Twilio's: the voice server reports the calls it handled (COM-1742).
     post '/voice_ai/report', to: 'custom/voice_ai/reports#create', as: :custom_voice_ai_report
+    # The voice server's report of a Training inbox practice (COM-1812). Its
+    # own callSid is the AI customer's call, never Chatwoot's, so this is
+    # found and joined by time rather than by id.
+    post '/voice_ai/training_report', to: 'custom/voice_ai/training_reports#create', as: :custom_voice_ai_training_report
   end
 
   # ----------------------------------------------------------------------

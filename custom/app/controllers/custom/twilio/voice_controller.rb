@@ -43,6 +43,7 @@ module Custom
           "from=#{twilio_from} direction=#{twilio_direction}"
         )
         return render xml: reject_twiml if reject_inbound?
+        return render xml: training_inbound_twiml if training_inbound?
 
         call = resolve_call
         return render xml: hangup_twiml if call.nil? || joining_a_dead_call?(call)
@@ -173,6 +174,20 @@ module Custom
 
       def reject_twiml
         ::Twilio::TwiML::VoiceResponse.new(&:reject).to_s
+      end
+
+      # The Training inbox (COM-1811) only ever calls out, to the practice
+      # customer. A real inbound call to its number is not a customer this
+      # line serves, so it hears a short message instead of ringing anyone.
+      def training_inbound?
+        twilio_direction == 'inbound' && !agent_leg?(twilio_from) && inbox.channel.training?
+      end
+
+      def training_inbound_twiml
+        ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          response.say(message: 'Sorry, this number is not in service. Goodbye.')
+          response.hangup
+        end.to_s
       end
 
       # The agent dials in on a leg of their own, and it asks for this TwiML
