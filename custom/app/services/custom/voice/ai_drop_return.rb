@@ -28,11 +28,16 @@ class Custom::Voice::AiDropReturn
     OpenSSL::HMAC.hexdigest('SHA256', secret, "return:#{identity.join(':')}")
   end
 
-  # A terminal write saves the full meta hash. Reload the row under the
-  # same lock as merge_ai! so a late signed report cannot disappear between
-  # reading a ringing call and recording its end. Other calls keep their path.
+  def self.callback?(call)
+    call.dialer&.key?('return_source_id')
+  end
+
+  # A terminal write saves the full meta hash. Reload under the same lock as
+  # the signed report and customer SID writers. On a return, a late answer
+  # must not revive the call after its agent left.
   def self.record_status(call, status)
-    return yield unless call.meta&.dig('ai', 'return_binding') && Custom::Call::TERMINAL_STATUSES.include?(status)
+    closing_source = call.meta&.dig('ai', 'return_binding') && Custom::Call::TERMINAL_STATUSES.include?(status)
+    return yield unless closing_source || callback?(call)
 
     call.with_lock do
       next false if call.terminal?
@@ -51,17 +56,26 @@ class Custom::Voice::AiDropReturn
     'note' if report['resultado'] == 'traspasada'
   end
 
-  # Called inside the outbound phase lock, after an agent has joined. Never
-  # reuse the number or eligibility decision from the earlier reservation.
-  def self.dial_target(outbound)
+  # The outbound lock is held first. During reservation the source only
+  # creates a new outbound row, never locks an existing one. Commit the
+  # single use on the source in the same transaction as the outbound phase,
+  # so even a stale awaiting_agent snapshot cannot issue a second dial.
+  def self.claim_target!(outbound)
     return unless outbound.outgoing? && outbound.ringing? && outbound.accepted_by_agent_id
-    return unless (0...Custom::Voice::DialerCallBuilder::AGENT_JOIN_TIMEOUT.to_i).cover?(Time.current.to_i - outbound.dialer['requested_at'].to_i)
 
     source = Custom::Call.find_by(id: outbound.dialer['return_source_id'], account_id: outbound.account_id,
                                   inbox_id: outbound.inbox_id, conversation_id: outbound.conversation_id, contact_id: outbound.contact_id)
-    return unless source && source.meta['return_call_id'] == outbound.id && source.meta['return_claimed_at']
+    source&.with_lock do
+      next unless source.meta['return_call_id'] == outbound.id && source.meta['return_claimed_at']
+      next :already_claimed if source.meta['return_dial_claimed_at']
 
-    new(source).eligible_number(outbound)
+      age = Time.current.to_i - outbound.dialer['requested_at'].to_i
+      next unless (0...Custom::Voice::DialerCallBuilder::AGENT_JOIN_TIMEOUT.to_i).cover?(age)
+
+      target = new(source).eligible_number(outbound)
+      source.update!(meta: source.meta.merge('return_dial_claimed_at' => Time.current.to_i)) if target
+      target
+    end
   end
 
   def initialize(source)
@@ -137,6 +151,9 @@ class Custom::Voice::AiDropReturn
   end
 
   def interrupted?
+    # A transfer offered the paused-team message has its own follow-up.
+    # Resuming the team later does not turn that ending into a dropped call.
+    return false if ai['pause_offered_at']
     return false if source.accepted_by_agent_id || source.started_at || source.end_reason == 'agent_hangup' || ai['motivo'] == 'no_llamar'
 
     ambiguous_transfer? ||

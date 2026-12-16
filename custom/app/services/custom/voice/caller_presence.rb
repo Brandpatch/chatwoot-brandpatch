@@ -50,7 +50,13 @@ module Custom
       def record_join!
         return if joined_at.present?
 
-        call.update!(meta: call.meta.merge('caller_joined_at' => Time.zone.now.to_i))
+        # The arrival can overlap the provider create response. Preserve its
+        # customer SID and whichever join reached the row first.
+        call.with_lock do
+          next if joined_at.present? || call.terminal?
+
+          call.update!(meta: call.meta.merge('caller_joined_at' => Time.zone.now.to_i))
+        end
       end
 
       private

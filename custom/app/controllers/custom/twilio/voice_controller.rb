@@ -217,6 +217,9 @@ module Custom
       # where the provider reports the death after the agent's leg is already on
       # its way (measured at 506ms).
       def joining_a_dead_call?(call)
+        # If the agent left while a callback was dialing, its customer
+        # must never join an empty conference, even on a late TwiML request.
+        return call.terminal? if Custom::Voice::AiDropReturn.callback?(call)
         return false unless agent_leg?(twilio_from)
         return false unless call.outgoing?
 
@@ -386,7 +389,9 @@ module Custom
         parent_sid = params['ParentCallSid'].presence
         lookup_sid = direction == 'outbound-dial' ? parent_sid || call_sid : call_sid
         call = inbox_calls.find_by!(provider_call_id: lookup_sid)
-        call.update!(parent_call_sid: parent_sid) if parent_sid.present? && call.parent_call_sid != parent_sid
+        if parent_sid.present? && call.parent_call_sid != parent_sid
+          call.with_lock { call.update!(parent_call_sid: parent_sid) if call.parent_call_sid != parent_sid }
+        end
         call
       end
 
@@ -475,7 +480,9 @@ module Custom
         return if sid.blank?
         return if call.twilio_conference_sid == sid
 
-        call.update!(twilio_conference_sid: sid)
+        # Conference start and participant join can both load the row before
+        # the first write. A stale meta hash would undo a dial or lose its SID.
+        call.with_lock { call.update!(twilio_conference_sid: sid) if call.twilio_conference_sid != sid }
       end
 
       def verify_twilio_signature!

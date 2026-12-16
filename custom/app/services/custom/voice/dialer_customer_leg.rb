@@ -3,10 +3,8 @@
 # The customer's side of an auto-dialer call: dialling them once their agent is
 # in the conference, and hanging up on an answering machine.
 #
-# meta['dialer']['phase'] walks awaiting_agent -> dialing, and nothing else
-# moves it: a call that ends before its agent joins keeps awaiting_agent, which
-# is how a reader tells a customer who was never dialled from one who did not
-# pick up.
+# A call that ends before its agent joins keeps awaiting_agent. On join the
+# phase advances to dialing, or suppressed for an ineligible return.
 module Custom
   module Voice
     class DialerCustomerLeg
@@ -27,18 +25,18 @@ module Custom
       def dial!
         target = claim_dial!
         return unless target
+        return if target == :already_claimed
         return close_suppressed! if target == :suppressed
 
         adapter = Custom::Voice::Provider::Twilio::Adapter.new(call.inbox.channel)
         target = call.contact.phone_number if target == :lead
-        result = adapter.initiate_dialer_call(to: target, dialer_sid: call.provider_call_id)
-        # caller_id is what Call#from_number and the calls CSV read for an outgoing call.
-        call.with_lock do
-          call.update!(caller_id: result[:caller_id],
-                       dialer: call.dialer.merge('customer_call_sid' => result[:call_sid], 'dialed_at' => Time.zone.now.to_i))
+        begin
+          result = adapter.initiate_dialer_call(to: target, dialer_sid: call.provider_call_id)
+        rescue ::Twilio::REST::RestError => e
+          return fail_dial!(e)
         end
-      rescue ::Twilio::REST::RestError => e
-        fail_dial!(e)
+
+        attach_leg!(result)
       end
 
       # Async AMD reports after the customer is already in the conference, so a
@@ -56,6 +54,17 @@ module Custom
 
       private
 
+      # An agent leaving during create can only end the placeholder. Once
+      # the SID is known either we see the exit or the exit sees the SID.
+      def attach_leg!(result)
+        ended = call.with_lock do
+          call.update!(caller_id: result[:caller_id],
+                       dialer: call.dialer.merge('customer_call_sid' => result[:call_sid], 'dialed_at' => Time.zone.now.to_i))
+          call.terminal?
+        end
+        Custom::Voice::Provider::Twilio::ConferenceService.new(call: call).end_conference if ended
+      end
+
       def fail_dial!(error)
         Rails.logger.info("VOICE_DIALER_DIAL_FAILED: call=#{call.id} code=#{error.code} #{error.message}")
         Custom::Voice::CallStatus::Manager.new(call: call).process_status_update(
@@ -70,7 +79,7 @@ module Custom
           next false if call.terminal? || call.dialer['phase'] != 'awaiting_agent'
 
           # Only a server-created return has this top-level key. API metadata cannot opt a lead in.
-          target = call.dialer.key?('return_source_id') ? Custom::Voice::AiDropReturn.dial_target(call) : :lead
+          target = Custom::Voice::AiDropReturn.callback?(call) ? Custom::Voice::AiDropReturn.claim_target!(call) : :lead
           unless target
             call.update!(dialer: call.dialer.merge('phase' => 'suppressed', 'end_reason' => 'return_suppressed'))
             Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('failed')

@@ -19,9 +19,19 @@ class Integer
   def seconds = self
 end
 
+class NilClass
+  def present? = false
+end
+
 class ApplicationJob
   def self.queue_as(*) = nil
   def self.set(wait:) = OpenStruct.new.tap { |job| job.define_singleton_method(:perform_later) { |id| [wait, id] } }
+end
+
+class ApplicationController
+  def self.skip_before_action(*) = nil
+  def self.before_action(*) = nil
+  def self.delegate(*) = nil
 end
 
 module I18n
@@ -124,6 +134,7 @@ module Custom
           def initialize(channel) = @channel = channel
           def initiate_dialer_call(to:, **)
             @channel.targets << to
+            @channel.during_create&.call
             raise IOError if @channel.timeout
 
             { caller_id: @channel.phone_number, call_sid: 'fake' }
@@ -132,7 +143,12 @@ module Custom
 
         class ConferenceService
           def initialize(call:) = @call = call
-          def end_conference = @call.closed = true
+          def end_conference
+            raise 'network inside transaction' if @call.mutex.owned?
+
+            @call.closed = true
+            @call.closed_sid = @call.dialer['customer_call_sid']
+          end
         end
       end
     end
@@ -183,6 +199,8 @@ require_relative '../custom/app/jobs/custom/voice/ai_drop_return_job'
 require_relative '../custom/app/services/custom/voice/ai_drop_return'
 require_relative '../custom/app/services/custom/voice/dialer_call_builder'
 require_relative '../custom/app/services/custom/voice/dialer_customer_leg'
+require_relative '../custom/app/services/custom/voice/caller_presence'
+require_relative '../custom/app/controllers/custom/twilio/voice_controller'
 
 class AiDropReturnTest < Minitest::Test
   Policy = Custom::Voice::AiDropReturn
@@ -257,6 +275,69 @@ class AiDropReturnTest < Minitest::Test
     assert_empty @channel.targets
   end
 
+  def test_agent_exit_while_creating_the_leg_ends_the_actual_sid_and_refuses_late_customer_join
+    @workflow.perform
+    outbound = Call.rows.last
+    controller = Custom::Twilio::VoiceController.new
+    controller.define_singleton_method(:twilio_from) { Number }
+    refute controller.send(:joining_a_dead_call?, outbound)
+    @channel.during_create = lambda do
+      refute outbound.mutex.owned?
+      refute @source.mutex.owned?
+      assert_nil outbound.dialer['customer_call_sid']
+      outbound.status = 'no_answer'
+      Custom::Voice::Provider::Twilio::ConferenceService.new(call: outbound).end_conference
+      assert_nil outbound.closed_sid
+    end
+    2.times { Custom::Voice::DialerCustomerLeg.new(call: outbound).dial! }
+    assert_equal [Number], @channel.targets
+    assert_equal 'fake', outbound.closed_sid
+    assert controller.send(:joining_a_dead_call?, outbound)
+  end
+
+  def test_stale_conference_event_cannot_undo_the_claim_or_lose_the_customer_sid
+    @workflow.perform
+    outbound = Call.rows.last
+    stale = outbound.dup
+    leg = Custom::Voice::DialerCustomerLeg.new(call: outbound)
+    leg.dial!
+    sid = +'CF1'
+    def sid.blank? = false
+    # Like ActiveRecord, with_lock reloads the current row. A write without
+    # that reload would persist the old awaiting_agent metadata.
+    stale.define_singleton_method(:with_lock) do |&block|
+      super() do
+        self.dialer = outbound.dialer
+        self.meta = { 'dialer' => dialer }
+        block.call
+      end
+    end
+    controller = Custom::Twilio::VoiceController.new
+    controller.send(:persist_twilio_conference_sid!, stale, sid)
+    assert_equal sid, stale.twilio_conference_sid
+    assert_equal 'dialing', stale.dialer['phase']
+    assert_equal 'fake', stale.dialer['customer_call_sid']
+    stale.meta = {}
+    Custom::Voice::CallerPresence.new(call: stale).record_join!
+    assert_equal 'fake', stale.meta.dig('dialer', 'customer_call_sid')
+    assert Policy.record_status(outbound, 'no_answer') { outbound.mutex.owned? }
+    outbound.status = 'no_answer'
+    refute Policy.record_status(outbound, 'in_progress') { flunk 'a late status revived a closed callback' }
+  end
+
+  def test_source_claim_survives_a_replayed_awaiting_agent_snapshot
+    @workflow.perform
+    outbound = Call.rows.last
+    stale = outbound.dialer.dup
+    leg = Custom::Voice::DialerCustomerLeg.new(call: outbound)
+    leg.dial!
+    outbound.dialer = stale
+    leg.dial!
+    assert_equal [Number], @channel.targets
+    assert_equal 'dialing', outbound.dialer['phase']
+    refute outbound.closed
+  end
+
   def test_unstaffed_transfer_without_permission_only_leaves_a_private_note
     @account.locale = :es
     @report.merge!('resultado' => 'traspasada', 'codigo' => 'handoff', 'devolucion' => nil)
@@ -267,6 +348,19 @@ class AiDropReturnTest < Minitest::Test
     assert_equal I18n.t('conversations.voice.ai_unstaffed', locale: :es, default: I18n.t('conversations.voice.ai_unstaffed', locale: :en)),
                  @thread.notes.first
     assert_equal 1, Call.rows.length
+  end
+
+  def test_pause_announcement_stays_ineligible_after_resuming_even_with_prior_permission
+    @report.merge!('resultado' => 'traspasada', 'codigo' => 'handoff')
+    @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'return_review' => Policy.review_for(@source, @report),
+               'pause_offered_at' => (Time.current - 60).iso8601)
+    @source.status = 'no_answer'
+    assert_equal 'requested', @ai['return_review']
+    refute @account.brandpatch_inbound_calls_paused?
+    @workflow.perform
+    assert_equal 1, Call.rows.length
+    assert_empty @thread.notes
+    assert_empty @channel.targets
   end
 
   def test_ambiguous_completed_transfer_cannot_dial_even_with_a_request
@@ -308,6 +402,7 @@ class AiDropReturnTest < Minitest::Test
       -> { @source.accepted_by_agent_id = 99 }, -> { @source.ring = 'answered' }, -> { @source.status = 'in_progress' },
       -> { @source.ended_at -= 300 }, -> { @source.ended_at += 25 }, -> { @ai['report_received_at'] = 'bad' },
       -> { @ai['motivo'] = 'no_llamar' }, -> { @ai['resultado'] = 'resuelta' }, -> { @ai.delete('return_binding') },
+      -> { @ai['pause_offered_at'] = (Time.current - 60).iso8601 },
       -> { Call.rows << Call.new(id: 3, account_id: 9, contact_id: 5, created_at: Time.current - 200, status: 'ringing') },
       -> { Call.rows << Call.new(id: 3, account_id: 9, contact_id: 5, created_at: Time.current - 3, status: 'completed') },
       -> { Call.rows << Call.new(id: 3, account_id: 9, contact_id: 5, created_at: Time.current - 200, status: 'completed', opt_out: true) },
@@ -398,6 +493,7 @@ class AiDropReturnTest < Minitest::Test
                  @thread.notes.first
     assert_equal 1, Call.rows.length
   end
+
   def test_late_ai_report_survives_terminal_status_and_first_close_wins
     @source.status = 'ringing'
     @source.define_singleton_method(:with_lock) do |&commit|
@@ -416,5 +512,4 @@ class AiDropReturnTest < Minitest::Test
     ordinary = Call.new(meta: {})
     assert Policy.record_status(ordinary, 'completed') { true }
   end
-
 end
