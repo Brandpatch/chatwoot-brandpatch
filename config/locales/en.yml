@@ -290,7 +290,7 @@ en:
         ai_resolved: Resolved by the AI
       ai_resultados:
         resuelta: Resolved
-        traspasada: Handed off to a person
+        traspasada: Human handoff requested
         colgo_cliente: Caller hung up
         error: Error
       directions:
@@ -366,6 +366,7 @@ en:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
       language_menu_hangup_note: 'The customer hung up during the language menu before being answered. Call them back.'
+      ai_pause: 'Automatic ringing was paused when the AI requested help. Check for a later pickup and review the call summary. If still unresolved, follow up in this conversation. This note does not authorize a call.'
       ai_drop_return: 'The caller requested one callback if disconnected. Review the AI summary before continuing. Verify identity before discussing the account.'
       ai_unstaffed: 'The transfer ended without a recorded ring or agent pickup. Review the AI summary and follow up in this conversation. This note does not authorize a call.'
       ai_return_unavailable: 'The caller requested one callback if disconnected. No agent was reserved. Check for later contact and verify permission before following up.'
@@ -375,7 +376,7 @@ en:
         summary: 'Summary: %{summary}'
         result:
           resuelta: 'resolved by the AI'
-          traspasada: 'passed to a person'
+          traspasada: 'requested a human handoff'
           colgo_cliente: 'the caller hung up'
           error: 'the AI failed'
         speaker:

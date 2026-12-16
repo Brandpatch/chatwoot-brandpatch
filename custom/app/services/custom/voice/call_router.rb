@@ -39,29 +39,27 @@ module Custom
       # flavour, so it is released on commit and on rollback alike and cannot be
       # leaked onto a pooled connection.
       #
-      # replace: an escalation is handing the turn on from the agent who let it
-      # lapse, so it expects to overwrite a reservation. The first ring and the
-      # waiting queue expect to find none.
-      def reserve_for!(call, replace: false)
-        reserved = nil
-
+      # The call row also serializes a manual pickup against delayed timeouts.
+      # A stale caller must do *nothing*, including leaving the new turn's
+      # timer alone. nil instead means we tried but nobody could take the call.
+      def reserve_for!(call, mode: :waiting, outcome: nil)
+        resume = mode == :resume
+        previous = outcome && call.current_ring_agent_id
         Custom::Call.transaction do
           lock_account_reservations!
-          call.reload
+          call.lock!
+          next :stale unless call.incoming? && call.ringing? && call.accepted_by_agent_id.nil?
+          next :stale unless call.current_ring_agent_id == previous && call.routing_deferred?.present? == resume && !call.ai_active?
 
-          if call.status == 'ringing' && (replace || call.current_ring_agent_id.nil?)
-            agent = next_agent
-            if agent
-              call.update!(
-                current_ring_agent_id: agent.id,
-                meta: call.meta.merge('rang_agent_ids' => previously_rung(call) | [agent.id])
-              )
-              reserved = agent
-            end
+          agent = next_agent
+          write_turn!(call, agent, resume, previous, outcome) if resume || agent || previous
+          # Arm before assignment and browser notifications, which can fail
+          # independently. A queue wake with no free agent keeps its old timer.
+          if agent || mode != :waiting || outcome
+            CallRingTimeoutJob.set(wait: inbox.channel.ring_timeout_seconds.seconds).perform_later(call.id, agent&.id)
           end
+          agent
         end
-
-        reserved
       end
 
       # Raised with the reason the dialer may not place a call right now, which
@@ -170,6 +168,21 @@ module Custom
         Custom::Call.connection.execute(
           "SELECT pg_advisory_xact_lock(#{RESERVATION_LOCK_NAMESPACE}, #{inbox.account_id.to_i})"
         )
+        # The inbox may have loaded its account before waiting for the lock.
+        # Respect a supervisor's pause or resume committed in the meantime.
+        inbox.account.reload
+      end
+
+      # Commit the claim and its evidence together. Only leaving the AI
+      # starts a new wait budget. Retries and escalation never reset it.
+      def write_turn!(call, agent, resume, previous, outcome)
+        meta = call.meta.dup
+        meta['routing_deferred'] = false if resume
+        meta['queued_at'] = Time.current.to_i if resume && call.ai?
+        meta['rang_agent_ids'] = previously_rung(call) | [agent.id] if agent
+        call.update!(current_ring_agent_id: agent&.id, meta: meta)
+        RingAttemptTracker.close!(call, outcome, agent_id: previous) if previous
+        RingAttemptTracker.open!(call, agent.id) if agent
       end
 
       def previously_rung(call)

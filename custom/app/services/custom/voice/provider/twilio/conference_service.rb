@@ -43,6 +43,10 @@ module Custom
 
             call.inbox.channel.client.calls(call.provider_leg_sid).update(status: 'completed')
           rescue ::Twilio::REST::RestError => e
+            # A throttled or unavailable provider has not confirmed teardown.
+            # Keep the queue's cleanup marker so the job can retry.
+            raise if call.meta['queue_cleanup_pending'] && (e.status_code.to_i == 429 || e.status_code.to_i >= 500)
+
             Rails.logger.info("VOICE_END_LEG_SKIPPED: call=#{call.id} sid=#{call.provider_leg_sid} #{e.message}")
           end
 

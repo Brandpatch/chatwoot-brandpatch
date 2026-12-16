@@ -36,11 +36,10 @@ class Custom::Voice::AiDropReturn
   # the signed report and customer SID writers. On a return, a late answer
   # must not revive the call after its agent left.
   def self.record_status(call, status)
-    closing_source = call.meta&.dig('ai', 'return_binding') && Custom::Call::TERMINAL_STATUSES.include?(status)
-    return yield unless closing_source || callback?(call)
+    return yield unless call.incoming? || callback?(call)
 
     call.with_lock do
-      next false if call.terminal?
+      next false if call.terminal? || call.status == status
 
       yield
     end

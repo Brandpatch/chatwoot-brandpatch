@@ -49,20 +49,9 @@ module Custom
           call
         end
 
-        # The timeout goes first: it is the only thing that ever expires this
-        # call, and it must be armed even if the sweep below fails. Which one
-        # depends on whether routing was deferred: a call sitting in the
-        # language menu has no ring agent for schedule_ring_timeout! to
-        # track, and nothing else will ever notice if the caller hangs up
-        # there — inbound calls get no terminal status callback from Twilio
-        # at all. continue_routing! arms the ring timeout once the caller
-        # has picked a language; until then, LanguageMenuTimeoutJob is what
-        # closes the call if nobody ever does.
-        if defer_routing
-          schedule_language_menu_timeout!(call)
-        else
-          schedule_ring_timeout!(call)
-        end
+        # The router owns the timeout once a call enters the agent queue.
+        # A caller still choosing a language has a separate deadline.
+        schedule_language_menu_timeout!(call) if defer_routing
         end_superseded_calls!(call)
         call
       rescue ActiveRecord::RecordNotUnique
@@ -71,14 +60,9 @@ module Custom
 
       private
 
-      # The routing perform! runs inline, or continue_routing! runs later:
-      # pick an agent, mark the call no longer deferred, arm the timeout.
-      # Order matters — the call stops reading as "in the menu" only once an
-      # agent has actually been reserved for it, never before.
+      # Only the request that clears routing_deferred arms the queue timer.
       def route!(call)
-        assign_initial_ring_agent!(call)
-        call.update!(routing_deferred: false)
-        schedule_ring_timeout!(call)
+        assign_initial_ring_agent!(call, mode: :resume)
         call
       end
 
@@ -145,13 +129,13 @@ module Custom
       # reserve_for! both picks and claims, under a lock no other call for this
       # account can hold at the same time. Choosing here and writing afterwards
       # is what let two calls arriving together ring the same person.
-      def assign_initial_ring_agent!(call)
+      def assign_initial_ring_agent!(call, mode: :initial)
         agent = Custom::Voice::CallRouter
                 .new(inbox: inbox, preferred_agent_id: preferred_agent_id(call), language: call.language)
-                .reserve_for!(call)
-        return unless agent
+                .reserve_for!(call, mode: mode)
+        return if agent == :stale
+        return call.broadcast_voice_call_event(:unassigned) unless agent
 
-        Custom::Voice::RingAttemptTracker.open!(call, agent.id)
         call.assign_conversation_to!(agent.id)
         call.broadcast_voice_call_event(:ring_reassigned, previous_agent_id: nil)
       end
@@ -196,16 +180,6 @@ module Custom
         Custom::Voice::LanguageMenuTimeoutJob
           .set(wait: Custom::Voice::LanguageMenuTimeoutJob::ABANDON_TIMEOUT.seconds)
           .perform_later(call.id)
-      end
-
-      # Always arm the timeout job, even with no agent to ring: the caller waits
-      # until max_wait either way, and only this job expires the call.
-      def schedule_ring_timeout!(call)
-        call.broadcast_voice_call_event(:unassigned) if call.current_ring_agent_id.nil?
-
-        Custom::Voice::CallRingTimeoutJob
-          .set(wait: inbox.channel.ring_timeout_seconds.seconds)
-          .perform_later(call.id, call.current_ring_agent_id)
       end
     end
   end

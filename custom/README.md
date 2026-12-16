@@ -654,6 +654,34 @@ defecto de una saliente fallida dice que la llamada no fue atendida, no que el
 contacto no atendió: eso último era falso para un número inexistente y hacía que
 el agente insistiera contra un número mal cargado.
 
+### Pausa de llamadas y traspasos desde la IA
+
+En **Ajustes de la cuenta → Pausar llamadas entrantes**, el administrador
+elige 15, 30 o 60 minutos, o bien reanudación manual. La pausa afecta a todo
+el equipo de la cuenta. Para una reunión, elegir la duración prevista. El
+panel indica cuándo se reanudará el timbrado. Las pausas antiguas y las
+peticiones sin duración conservan la reanudación manual.
+
+- Una pausa evita el timbrado automático. El equipo sigue viendo los chats.
+  La llamada que ya está en curso no se corta.
+- Si la IA intenta un traspaso durante la pausa, se crea una nota privada
+  en la conversación. El cliente escucha que las llamadas están en pausa,
+  que puede escribir por el chat y que puede marcar **1** para esperar.
+  Si no marca 1, se registra una llamada no atendida. Esta salida no activa
+  una devolución automática.
+- Si decide esperar, el equipo puede atender manualmente. Al terminar la
+  pausa, la siguiente revisión de la cola puede hacer sonar el teléfono
+  de un agente disponible. Se mantiene el intervalo configurado por línea.
+- El límite de espera tras la IA empieza al entrar en la cola. Una llamada
+  con un traspaso solicitado no prueba que alguien haya contestado. Consultar
+  los turnos de timbrado y la unión a la conferencia para verificarlo.
+
+Para probar en una línea interna, pausar el timbrado, pedir hablar con una
+persona y comprobar la nota. Probar tanto el silencio como la tecla 1.
+Reanudar con el cliente en espera y confirmar que solo suena un agente y que
+ambas partes se oyen. Repetir con el equipo disponible desde el principio.
+La configuración de devolución de llamadas es independiente de esta prueba.
+
 ### Devolución de llamada por interrupción
 
 La opción `ai_drop_return_brandpatch` viene apagada. Requiere también

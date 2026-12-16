@@ -38,7 +38,10 @@ module Custom
         review = Custom::Voice::AiDropReturn.review_for(call, report)
         attributes['return_review'] = review if review
         result = report['resultado']
-        if %w[transferred failed].include?(call.meta.dig('ai', 'status')) && %w[traspasada error].include?(result)
+        # A caller can hang up at the handoff before the report arrives.
+        # Reconcile a terminal 'ended' too, but never move an active call
+        # out of the AI or the paused-team prompt from this worker.
+        if %w[transferred failed ended].include?(call.ai_status) && %w[traspasada error].include?(result)
           attributes['status'] = result == 'traspasada' ? 'transferred' : 'failed'
         end
         attributes

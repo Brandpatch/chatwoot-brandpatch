@@ -95,9 +95,13 @@ module Custom
       def ai_return
         call = inbox_calls.find_by!(provider_call_id: twilio_call_sid)
         raise ArgumentError, "Call #{call.id} was not sent to the AI" unless call.ai?
-        return finish_ai_call!(call) if params[:CallStatus] == 'completed'
+        render_handoff(call, Custom::Voice::AiHandoff.new(call).start(completed: params[:CallStatus] == 'completed'))
+      end
 
-        return_call_to_agents!(call)
+      def ai_wait
+        call = inbox_calls.find_by!(provider_call_id: twilio_call_sid)
+        wait = params[:Digits] == '1' && params[:CallStatus] != 'completed'
+        render_handoff(call, Custom::Voice::AiHandoff.new(call).choose(wait: wait))
       end
 
       def conference_status
@@ -238,28 +242,29 @@ module Custom
         render xml: conference_twiml(call)
       end
 
-      def finish_ai_call!(call)
-        call.merge_ai!(status: 'ended', ended_at: Time.current.iso8601)
-        # kind_for reads status and accepted_by_agent_id too, so the broadcast
-        # waits until process_status_update has written the call's own final
-        # status — otherwise display_kind would still be answered off whatever
-        # status the call had while the AI held it.
-        Custom::Voice::CallStatus::Manager.new(call: call)
-                                          .process_status_update('completed', duration: [Time.current.to_i - call.initiated_at.to_i, 0].max)
-        call.reload.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
-        head :no_content
+      def render_handoff(call, action)
+        return head :no_content if action == :closed
+        return render xml: paused_team_twiml if action == :prompt
+
+        Custom::Voice::InboundCallBuilder.continue_routing!(call) if action == :route
+        call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
+        return render xml: hangup_twiml if action == :finished && params[:CallStatus] != 'completed'
+        return head :no_content if call.terminal?
+
+        render xml: conference_twiml(call)
       end
 
-      # The report of the AI says it asked for a person, and it travels ahead of
-      # this request when the server could send it. Without one, or with one that
-      # says it failed, the call comes back as failed. A report that arrives after
-      # this corrects it (Custom::Voice::AiReportJob).
-      def return_call_to_agents!(call)
-        status = call.meta.dig('ai', 'resultado') == 'traspasada' ? 'transferred' : 'failed'
-        call.merge_ai!(status: status, returned_at: Time.current.iso8601)
-        call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
-        Custom::Voice::InboundCallBuilder.continue_routing!(call)
-        render xml: conference_twiml(call)
+      # The AI line is Spanish (see ai_twiml). Do not inherit the agent's
+      # dashboard locale or promise a callback when the phones are paused.
+      def paused_team_twiml
+        url = Rails.application.routes.url_helpers.custom_twilio_voice_ai_wait_url(phone: inbox_channel.voice_webhook_key)
+        ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          response.gather(num_digits: 1, timeout: 5, action: url, method: 'POST', action_on_empty_result: true) do |gather|
+            gather.say(language: 'es-MX', message: 'En este momento las llamadas al equipo están en pausa. ' \
+                        'Dejé una nota para el equipo. Puedes escribirnos por el chat. Si prefieres esperar en línea, marca uno.')
+          end
+          response.hangup
+        end.to_s
       end
 
       # An inbox with no menu still defers the routing of its calls when it has
