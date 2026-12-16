@@ -654,6 +654,37 @@ defecto de una saliente fallida dice que la llamada no fue atendida, no que el
 contacto no atendió: eso último era falso para un número inexistente y hacía que
 el agente insistiera contra un número mal cargado.
 
+### Devolución de llamada por interrupción
+
+La opción `ai_drop_return_brandpatch` viene apagada. Requiere también
+`auto_dialer_brandpatch` y una línea telefónica de voz con llamadas entrantes
+habilitadas. Quedan fuera las prácticas y WhatsApp.
+
+Si el cliente pide expresamente que lo llamen si se corta, Alejandro puede
+incluir `devolucion` en el informe firmado de esa llamada. La solicitud solo
+vale para un intento al mismo número. Una desconexión por sí sola no demuestra
+una falla técnica. Tampoco autoriza una llamada.
+
+- El informe y el cierre pueden llegar en cualquier orden. Se revisa el caso
+  35 segundos después de tener ambos datos. La ventana vence a los cinco minutos.
+- Si se cortó antes de llegar a una persona, se comprueban el fin de la llamada
+  en Twilio, la identidad de la línea entrante, el contacto, sus preferencias,
+  la conversación y cualquier contacto posterior. Si hay otro registro con el
+  mismo número en la cuenta se omite la devolución.
+- El marcador reserva primero a una persona disponible. El agente recibe la
+  conversación original y puede leer el resumen antes de hablar. Al unirse,
+  se comprueban de nuevo las condiciones antes de marcar. La solicitud queda
+  consumida aunque no haya agentes o se pierda la respuesta del proveedor.
+- Un traspaso que figura como completado sin constancia de atención requiere
+  revisión humana. Si tampoco hay registro de timbrado, se puede dejar una
+  nota privada. Ese resultado ambiguo nunca inicia una llamada.
+
+La prueba local `ruby script/test_ai_drop_return.rb` usa datos inventados.
+Antes de activar la opción, comprobar en un entorno de pruebas los eventos
+reales de Rails, la cola de trabajos, el estado del proveedor y la unión del
+agente con un número interno. Desactivar la opción bloquea los intentos antes
+de marcar, sin interrumpir las llamadas que ya están conectadas.
+
 ### Marcador automático (dialer)
 
 Llamadas salientes a leads que dispara nuestro sistema de leads, sin que el
@@ -664,7 +695,7 @@ cliente se lo llama recién cuando ese agente ya está dentro de la conferencia.
 **Flag**: `auto_dialer_brandpatch` (`feature_flags_ext_1`, `enabled: false`),
 aparte de `channel_voice_brandpatch`. Con el flag apagado los endpoints
 devuelven 404 y nada más cambia: todo el resto del flujo se activa sólo para
-llamadas que llevan `meta['dialer']`, y sólo este endpoint las crea.
+llamadas que llevan `meta['dialer']`, y también las crea el flujo de devolución cuando ambas opciones están habilitadas.
 
 **Flujo:**
 

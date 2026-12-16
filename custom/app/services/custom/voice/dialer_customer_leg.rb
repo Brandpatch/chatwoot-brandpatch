@@ -25,10 +25,13 @@ module Custom
       # with the reason the status webhook would have recorded, and the
       # conference is closed so the agent is not left on hold music.
       def dial!
-        return unless claim_dial!
+        target = claim_dial!
+        return unless target
+        return close_suppressed! if target == :suppressed
 
         adapter = Custom::Voice::Provider::Twilio::Adapter.new(call.inbox.channel)
-        result = adapter.initiate_dialer_call(to: call.contact.phone_number, dialer_sid: call.provider_call_id)
+        target = call.contact.phone_number if target == :lead
+        result = adapter.initiate_dialer_call(to: target, dialer_sid: call.provider_call_id)
         # caller_id is what Call#from_number and the calls CSV read for an outgoing call.
         call.with_lock do
           call.update!(caller_id: result[:caller_id],
@@ -66,9 +69,22 @@ module Custom
         call.with_lock do
           next false if call.terminal? || call.dialer['phase'] != 'awaiting_agent'
 
+          # Only a server-created return has this top-level key. API metadata cannot opt a lead in.
+          target = call.dialer.key?('return_source_id') ? Custom::Voice::AiDropReturn.dial_target(call) : :lead
+          unless target
+            call.update!(dialer: call.dialer.merge('phase' => 'suppressed', 'end_reason' => 'return_suppressed'))
+            Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('failed')
+            next :suppressed
+          end
+
           call.update!(dialer: call.dialer.merge('phase' => 'dialing'))
-          true
+          target
         end
+      end
+
+      def close_suppressed!
+        Custom::Voice::Provider::Twilio::ConferenceService.new(call: call).end_conference
+        call.broadcast_voice_call_event(:ended, status: call.display_status)
       end
     end
   end

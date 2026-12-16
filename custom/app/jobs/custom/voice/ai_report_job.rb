@@ -17,6 +17,7 @@ module Custom
       def perform(call_id, report)
         call = Custom::Call.find(call_id)
         call.merge_ai!(ai_attributes(call, report))
+        Custom::Voice::AiDropReturnJob.schedule(call)
         call.update!(transcript: transcript_text(call, report['transcripcion'])) if report['transcripcion'].present?
         add_note!(call, report)
         Custom::Voice::AiRecordingJob.perform_later(call.id, report['recordingSid']) if report['recordingSid'].present?
@@ -34,6 +35,8 @@ module Custom
       # reached us, from whatever the report said by then. This corrects it.
       def ai_attributes(call, report)
         attributes = report.slice(*REPORT_KEYS).merge('recording_sid' => report['recordingSid'])
+        review = Custom::Voice::AiDropReturn.review_for(call, report)
+        attributes['return_review'] = review if review
         result = report['resultado']
         if %w[transferred failed].include?(call.meta.dig('ai', 'status')) && %w[traspasada error].include?(result)
           attributes['status'] = result == 'traspasada' ? 'transferred' : 'failed'

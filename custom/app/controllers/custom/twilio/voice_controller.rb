@@ -279,7 +279,10 @@ module Custom
       def ai_twiml(call)
         call.update!(language: 'es')
         unless call.ai?
-          call.merge_ai!(status: 'active', started_at: Time.current.iso8601)
+          attributes = { status: 'active', started_at: Time.current.iso8601 }
+          binding = Custom::Voice::AiDropReturn.inbound_binding(call, twilio_from)
+          attributes[:return_binding] = binding if binding
+          call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end
 

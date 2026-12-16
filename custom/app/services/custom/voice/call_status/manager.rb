@@ -16,12 +16,16 @@ module Custom
           return if call.status == status
           return if Custom::Call::TERMINAL_STATUSES.include?(call.status)
 
-          apply_call_updates!(status, duration: duration, timestamp: timestamp,
-                                      end_reason: end_reason, failure: failure)
+          changed = Custom::Voice::AiDropReturn.record_status(call, status) do
+            apply_call_updates!(status, duration: duration, timestamp: timestamp, end_reason: end_reason, failure: failure)
+          end
+          return unless changed
+
           close_open_ring_attempt! if Custom::Call::TERMINAL_STATUSES.include?(status)
           call.conversation.update!(last_activity_at: Time.zone.now)
           call.message&.touch # rubocop:disable Rails/SkipsModelValidations
           Custom::Voice::LanguageMenuHangupFollowUp.new(call: call).perform
+          Custom::Voice::AiDropReturnJob.schedule(call)
         end
 
         private
