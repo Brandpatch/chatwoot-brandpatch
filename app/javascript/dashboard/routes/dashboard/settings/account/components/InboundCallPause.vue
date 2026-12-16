@@ -1,56 +1,78 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAlert } from 'dashboard/composables';
+import { useAccount } from 'dashboard/composables/useAccount';
 import { format, fromUnixTime, isToday } from 'date-fns';
 import VoiceAPI from 'dashboard/api/channel/voice/voiceAPIClient';
+import NextButton from 'dashboard/components-next/button/Button.vue';
 import SectionLayout from './SectionLayout.vue';
-import Switch from 'next/switch/Switch.vue';
 
 const { t } = useI18n();
+const { accountId } = useAccount();
+const pause = ref(null);
+const duration = ref('');
+const busy = ref(false);
 
-const isPaused = ref(false);
-const pausedAt = ref(null);
-
-// Read from the server rather than from currentAccount: the key is deliberately
-// absent from the core account endpoint's permitted settings, so this switch is
-// the only writer and its own endpoint is the only reader.
-const applyState = state => {
-  isPaused.value = state.paused;
-  pausedAt.value = state.paused_at ?? null;
+const localTime = epoch => {
+  const when = fromUnixTime(epoch);
+  return format(when, isToday(when) ? 'HH:mm' : 'd/M HH:mm');
 };
 
-// Shown so a pause nobody lifted is visible. One switch is much easier to
-// forget than the 544 unassignments this replaces.
-//
-// Numeric on purpose. date-fns is never given a locale anywhere in this app, so
-// anything with words in it — "3 hours ago", "Oct" — comes back in English and
-// lands inside a translated sentence. Digits read the same in every language.
-// The date joins in once the pause is no longer from today, which is the case
-// worth noticing at a glance.
-const pausedSince = computed(() => {
-  if (!pausedAt.value) return '';
+const refresh = async () => {
+  if (busy.value) return;
 
-  const when = fromUnixTime(pausedAt.value);
-  return format(when, isToday(when) ? 'HH:mm' : 'd/M HH:mm');
-});
-
-onMounted(async () => {
+  const account = accountId.value;
+  busy.value = true;
   try {
-    applyState(await VoiceAPI.getInboundCallPause());
+    const state = await VoiceAPI.getInboundCallPause();
+    if (account === accountId.value) pause.value = state;
   } catch (error) {
-    // Said out loud rather than left at the default: a switch silently showing
-    // "not paused" while the phones are actually off is worse than no switch.
-    useAlert(t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.API.LOAD_ERROR'));
+    if (account === accountId.value) pause.value = null;
+  } finally {
+    if (account === accountId.value) busy.value = false;
   }
+};
+
+watch(
+  accountId,
+  () => {
+    busy.value = false;
+    pause.value = null;
+    duration.value = '';
+    refresh();
+  },
+  { immediate: true }
+);
+
+// Ask the server again at expiry. Never send a resume request from a timer,
+// since another admin may already have started a different pause.
+watch(pause, (state, previous, onCleanup) => {
+  if (!state?.seconds_remaining) return;
+
+  const timer = setTimeout(refresh, state.seconds_remaining * 1000);
+  onCleanup(() => clearTimeout(timer));
 });
 
-// v-model has already written the new value by the time this runs, so the ref
-// holds where the switch is going, not where it came from.
 const togglePause = async () => {
-  const desired = isPaused.value;
+  if (busy.value || !pause.value) return;
+  const desired = !pause.value.paused;
+  if (desired && !duration.value) return;
+
+  const account = accountId.value;
+  busy.value = true;
   try {
-    applyState(await VoiceAPI.setInboundCallPause(desired));
+    const state = await VoiceAPI.setInboundCallPause(desired, {
+      duration: duration.value === 'manual' ? undefined : duration.value,
+      startedAt: pause.value.paused_at,
+    });
+    if (account !== accountId.value) return;
+    pause.value = state;
+    duration.value = '';
+    if (state.paused !== desired) {
+      useAlert(t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.CHANGED'));
+      return;
+    }
     useAlert(
       t(
         desired
@@ -59,8 +81,11 @@ const togglePause = async () => {
       )
     );
   } catch (error) {
-    isPaused.value = !desired;
+    if (account !== accountId.value) return;
+    pause.value = null;
     useAlert(t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.API.ERROR'));
+  } finally {
+    if (account === accountId.value) busy.value = false;
   }
 };
 </script>
@@ -71,17 +96,76 @@ const togglePause = async () => {
     :description="t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.NOTE')"
     with-border
   >
-    <template #headerActions>
-      <div class="flex items-center justify-end gap-2">
-        <span v-if="isPaused && pausedSince" class="text-sm text-n-slate-11">
-          {{
-            t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.PAUSED_SINCE', {
-              time: pausedSince,
-            })
-          }}
+    <div class="flex flex-wrap items-center gap-3" aria-live="polite">
+      <template v-if="pause?.paused">
+        <div class="text-sm">
+          <p class="font-medium text-n-amber-11">
+            {{
+              t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.PAUSED_SINCE', {
+                time: localTime(pause.paused_at),
+              })
+            }}
+          </p>
+          <p v-if="pause.paused_until">
+            {{
+              t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.RESUMES_AT', {
+                time: localTime(pause.paused_until),
+              })
+            }}
+          </p>
+          <p v-else>
+            {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.MANUAL_NOTICE') }}
+          </p>
+        </div>
+        <NextButton type="button" :disabled="busy" @click="togglePause">
+          {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.RESUME') }}
+        </NextButton>
+      </template>
+      <template v-else-if="pause">
+        <label for="call-pause-duration" class="text-sm">
+          {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.DURATION') }}
+        </label>
+        <select
+          id="call-pause-duration"
+          v-model="duration"
+          class="!mb-0 !w-auto max-w-full text-sm"
+          :disabled="busy"
+        >
+          <option disabled value="">
+            {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.CHOOSE_DURATION') }}
+          </option>
+          <option
+            v-for="minutes in [15, 30, 60]"
+            :key="minutes"
+            :value="minutes"
+          >
+            {{
+              t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.MINUTES', {
+                count: minutes,
+              })
+            }}
+          </option>
+          <option value="manual">
+            {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.MANUAL') }}
+          </option>
+        </select>
+        <NextButton
+          type="button"
+          amber
+          :disabled="busy || !duration"
+          @click="togglePause"
+        >
+          {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.PAUSE') }}
+        </NextButton>
+      </template>
+      <template v-else-if="!busy">
+        <span class="text-sm text-n-ruby-11">
+          {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.API.LOAD_ERROR') }}
         </span>
-        <Switch v-model="isPaused" @change="togglePause" />
-      </div>
-    </template>
+        <NextButton type="button" slate outline @click="refresh">
+          {{ t('GENERAL_SETTINGS.FORM.INBOUND_CALL_PAUSE.RETRY') }}
+        </NextButton>
+      </template>
+    </div>
   </SectionLayout>
 </template>
