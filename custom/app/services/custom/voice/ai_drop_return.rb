@@ -9,6 +9,8 @@ class Custom::Voice::AiDropReturn
   AGE_SECONDS = (30..300).freeze
 
   def self.enabled?(source)
+    # A live AI callback transferred into the inbound queue is still a return.
+    return false if source.meta['ai_callback_source_id']
     return false unless source.incoming? && source.twilio? && source.inbox.channel_type == 'Channel::TwilioSms'
     return false unless source.account.feature_enabled?('ai_drop_return_brandpatch') && source.account.feature_enabled?('auto_dialer_brandpatch')
 
@@ -16,15 +18,28 @@ class Custom::Voice::AiDropReturn
     channel.sms? && channel.voice_enabled? && channel.inbound_calls_enabled? && !channel.training?
   end
 
+  def self.voice_selected?(source)
+    ENV.fetch('AI_VOICE_CALLBACK_INBOX_IDS', '').split(',').map(&:strip).include?(source.inbox_id.to_s) &&
+      source.account.feature_enabled?('ai_voice_callback_brandpatch')
+  end
+
   # Capture the signed inbound From before a mutable contact or conversation can
   # change. No additional phone number is saved or passed to the job.
   def self.inbound_binding(source, number)
-    return unless enabled?(source) && E164.match?(number.to_s)
+    number_binding(source, number) if enabled?(source)
+  end
+
+  # A signed terminal webhook may arrive after a pause, opt-out or change
+  # of contact number. Validate the original destination independently of
+  # current eligibility so the call can still close.
+  def self.number_binding(source, number)
+    return unless E164.match?(number.to_s)
 
     secret = ENV['VOICE_AI_SHARED_SECRET']
     return if secret.to_s.strip.empty? || secret == 'none'
 
-    identity = [source.account_id, source.inbox_id, source.contact_id, source.conversation_id, source.provider_call_id, number]
+    identity = [source.account_id, source.inbox_id, source.contact_id, source.conversation_id,
+                source.provider_call_id, source.inbox.channel.phone_number, number]
     OpenSSL::HMAC.hexdigest('SHA256', secret, "return:#{identity.join(':')}")
   end
 
@@ -36,7 +51,7 @@ class Custom::Voice::AiDropReturn
   # the signed report and customer SID writers. On a return, a late answer
   # must not revive the call after its agent left.
   def self.record_status(call, status)
-    return yield unless call.incoming? || callback?(call)
+    return yield unless call.incoming? || callback?(call) || call.meta['ai_callback_source_id']
 
     call.with_lock do
       next false if call.terminal? || call.status == status
@@ -50,7 +65,16 @@ class Custom::Voice::AiDropReturn
     return unless report['callSid'] == source.provider_call_id && report['canal'] == 'normal'
     return unless RESULTS.key?(report['resultado']) && report['codigo'] == RESULTS[report['resultado']]
     return if %w[no_llamar pedir_llamada canal_pausado caso_con_persona].include?(report['motivo'])
-    return 'requested' if CONSENT.eql?(report['devolucion'])
+    if CONSENT.eql?(report['devolucion'])
+      # Record the chosen mode before queueing. An emergency shutoff must
+      # suppress a pending AI return, never redirect it to the agent dialer.
+      direct = report['resultado'] == 'colgo_cliente' && report['motivo'].nil?
+      if direct && report['devolucionIA'] == true && source.meta.dig('ai', 'return_voice_selected') == true
+        return 'ai_requested'
+      end
+
+      return 'requested'
+    end
 
     'note' if report['resultado'] == 'traspasada'
   end
@@ -89,6 +113,7 @@ class Custom::Voice::AiDropReturn
       return
     end
     return unless provider_closed?
+    return Custom::Voice::AiVoiceCallback.new(source).dial! if ai['return_review'] == 'ai_requested'
 
     note = text(:ai_drop_return)
     Custom::Voice::DialerCallBuilder.assign!(inbox: source.inbox, note: note) do |agent|
@@ -108,8 +133,8 @@ class Custom::Voice::AiDropReturn
     private_note(:ai_return_unavailable)
   end
 
-  def eligible_number(outbound = nil)
-    return unless ai['return_review'] == 'requested' && !ambiguous_transfer? && eligible?(outbound)
+  def eligible_number(outbound = nil, review: 'requested')
+    return unless ai['return_review'] == review && !ambiguous_transfer? && eligible?(outbound)
 
     source.contact.phone_number
   end
@@ -127,7 +152,7 @@ class Custom::Voice::AiDropReturn
   def claim!
     source.with_lock do
       next false if source.meta['return_claimed_at'] || source.meta['return_call_id']
-      next false unless %w[requested note].include?(ai['return_review']) && eligible?
+      next false unless %w[requested ai_requested note].include?(ai['return_review']) && eligible?
 
       source.update!(meta: source.meta.merge('return_claimed_at' => Time.current.to_i))
     end

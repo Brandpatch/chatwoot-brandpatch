@@ -1,0 +1,118 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+# The Twilio REST client builds its resources dynamically.
+# rubocop:disable RSpec/VerifiedDoubles
+RSpec.describe 'Custom Twilio AI callback', type: :request do
+  let(:account) { create(:account) }
+  let(:channel) { create(:channel_twilio_sms, :with_voice, account: account) }
+  let(:contact) { create(:contact, account: account, phone_number: '+15550001111') }
+  let(:contact_inbox) { create(:contact_inbox, contact: contact, inbox: channel.inbox, source_id: contact.phone_number) }
+  let(:conversation) { create(:conversation, account: account, inbox: channel.inbox, contact: contact, contact_inbox: contact_inbox) }
+  let(:settings) do
+    { VOICE_AI_SHARED_SECRET: 'callback-fixture', VOICE_AI_STREAM_URL: 'wss://voice.example.test/stream',
+      AI_VOICE_CALLBACK_INBOX_IDS: channel.inbox.id.to_s }
+  end
+  let(:source) do
+    Custom::Call.create!(
+      account: account, inbox: channel.inbox, conversation: conversation, contact: contact,
+      provider: :twilio, direction: :incoming, status: 'completed', provider_call_id: "CA#{'1' * 32}",
+      meta: { 'ended_at' => 40.seconds.ago.to_i, 'ai' => { 'status' => 'ended', 'resultado' => 'colgo_cliente',
+                                                         'report_received_at' => 40.seconds.ago.iso8601, 'return_review' => 'ai_requested' } }
+    )
+  end
+  let(:return_sid) { "CA#{'2' * 32}" }
+  let(:client) { double }
+  let(:calls) { double }
+  let(:leg) do
+    double(status: 'completed', direction: 'inbound', from: contact.phone_number, to: channel.phone_number, end_time: 40.seconds.ago)
+  end
+  let(:payload) do
+    { 'CallSid' => return_sid, 'CallStatus' => 'in-progress', 'Direction' => 'outbound-api',
+      'From' => channel.phone_number, 'To' => contact.phone_number, 'AnsweredBy' => 'human' }
+  end
+  let(:outbound) { Custom::Call.twilio.find_by!(provider_call_id: return_sid) }
+
+  before do
+    account.enable_features!('ai_drop_return_brandpatch', 'auto_dialer_brandpatch', 'ai_voice_callback_brandpatch')
+    allow(Twilio::REST::Client).to receive(:new).and_return(client)
+    allow(client).to receive(:calls).with(no_args).and_return(calls)
+    allow(client).to receive(:calls).with(source.provider_call_id).and_return(double(fetch: leg))
+    allow(calls).to receive(:create).and_return(double(sid: return_sid))
+    with_modified_env(settings) do
+      channel.update!(voice_ai_percent: 100)
+      source.merge_ai!(return_binding: Custom::Voice::AiDropReturn.inbound_binding(source, contact.phone_number))
+    end
+  end
+
+  def dial
+    with_modified_env(settings) { Custom::Voice::AiDropReturnJob.perform_now(source.id) }
+  end
+
+  def webhook(fields = payload, action: 'ai_callback')
+    url = "https://www.example.com/twilio/voice/custom/#{action}/#{channel.voice_webhook_key}?source_id=#{source.id}"
+    signature = Twilio::Security::RequestValidator.new(channel.auth_token).build_signature_for(url, fields)
+    with_modified_env(settings) { post url, params: fields, headers: { 'X-Twilio-Signature' => signature } }
+  end
+
+  it 'claims one dial without reserving an agent or texting the voice bubble' do
+    2.times { dial }
+    expect(calls).to have_received(:create).once.with(
+      hash_including(to: contact.phone_number, from: channel.phone_number, machine_detection: 'Enable',
+                     url: a_string_including('/ai_callback/', "source_id=#{source.id}"),
+                     status_callback: a_string_including('/ai_callback_status/', "source_id=#{source.id}"))
+    )
+    expect(outbound).to have_attributes(conversation_id: conversation.id, accepted_by_agent_id: nil, direction: 'outgoing')
+    expect(outbound.message).to have_attributes(sender: nil, content_type: 'voice_call', message_type: 'outgoing')
+    expect(client).not_to receive(:messages)
+    SendReplyJob.perform_now(outbound.message_id)
+  end
+
+  it 'binds the voice stream to both legs with the original caller and business line' do
+    dial
+    webhook
+    params = Nokogiri::XML(response.body).xpath('/Response/Connect/Stream/Parameter').to_h { |node| [node['name'], node['value']] }
+    value = ['voice-callback', return_sid, source.provider_call_id, contact.phone_number, channel.phone_number].join(':')
+    token = Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', channel.auth_token, value), padding: false)
+    expect(params).to include('from' => contact.phone_number, 'to' => channel.phone_number, 'callback_source_sid' => source.provider_call_id,
+                              'token' => token, 'channel' => 'normal')
+    expect(outbound).to be_ai_active
+    expect(outbound.meta['ai_callback_source_id']).to eq(source.id)
+    webhook
+    expect(response.body).to include('<Hangup')
+  end
+
+  it 'refuses voicemail, then ignores a late human answer' do
+    dial
+    webhook(payload.merge('AnsweredBy' => 'machine_start'))
+    expect(response.body).to include('<Hangup')
+    webhook
+    expect(response.body).not_to include('<Stream')
+    expect(outbound).to be_terminal
+  end
+
+  it 'rejects the wrong destination and respects a pause while the phone is ringing' do
+    dial
+    webhook(payload.merge('To' => '+15550002222'))
+    expect(response.body).to include('<Hangup')
+    expect(outbound).to be_ringing
+    account.brandpatch_pause_inbound_calls!
+    webhook
+    expect(response.body).not_to include('<Stream')
+    expect(outbound.reload).to be_terminal
+  end
+
+  it 'records a busy status arriving before the REST response without reopening the call' do
+    allow(calls).to receive(:create) do
+      webhook(payload.except('AnsweredBy').merge('CallStatus' => 'busy'), action: 'ai_callback_status')
+      expect(response).to have_http_status(:no_content)
+      double(sid: return_sid)
+    end
+    2.times { dial }
+    expect(outbound.status).to eq('no_answer')
+    expect(calls).to have_received(:create).once
+    expect(Custom::Call.where(conversation_id: conversation.id).count).to eq(2)
+  end
+end
+# rubocop:enable RSpec/VerifiedDoubles

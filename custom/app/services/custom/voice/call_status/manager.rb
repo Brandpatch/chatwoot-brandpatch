@@ -21,7 +21,10 @@ module Custom
           end
           return unless changed
 
-          close_open_ring_attempt! if Custom::Call::TERMINAL_STATUSES.include?(status)
+          if Custom::Call::TERMINAL_STATUSES.include?(status)
+            close_open_ring_attempt!
+            close_ai_callback! if call.meta['ai_callback_source_id'] && call.ai_active?
+          end
           call.conversation.update!(last_activity_at: Time.zone.now)
           call.message&.touch # rubocop:disable Rails/SkipsModelValidations
           Custom::Voice::LanguageMenuHangupFollowUp.new(call: call).perform
@@ -29,6 +32,13 @@ module Custom
         end
 
         private
+
+        # Either the final status or provider reconciliation can arrive
+        # without the Connect action. Don't leave a closed return with AI.
+        def close_ai_callback!
+          Custom::Voice::AiHandoff.new(call).start(completed: true)
+          call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
+        end
 
         # A turn still open when the call ends terminally was cut short by the
         # caller giving up, not by the agent. Paths where the agent owns the
@@ -39,6 +49,9 @@ module Custom
         end
 
         def apply_call_updates!(status, duration:, timestamp:, end_reason:, failure: nil)
+          # A completed phone leg without an approved human answer never
+          # reached the voice AI, even when the provider recorded a duration.
+          status = 'no_answer' if status == 'completed' && call.meta['ai_callback_source_id'] && !call.ai?
           attrs = { status: status }
           ts = timestamp || now_seconds
 

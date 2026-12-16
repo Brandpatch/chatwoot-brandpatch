@@ -79,6 +79,25 @@ module Custom
         finish_language_menu!(call, 'es')
       end
 
+      # Twilio signs the original source id in both URLs. The customer's
+      # outbound leg has its own CallSid, used by all subsequent AI reports.
+      def ai_callback
+        source = callback_source
+        call = source && Custom::Voice::AiVoiceCallback.new(source).answer!(params)
+        return render xml: hangup_twiml unless call
+
+        from = params[:To]
+        to = params[:From]
+        token = stream_signature("voice-callback:#{call.provider_call_id}:#{source.provider_call_id}:#{from}:#{to}")
+        render xml: stream_twiml(from: from, to: to, token: token, callback_source_sid: source.provider_call_id)
+      end
+
+      def ai_callback_status
+        source = callback_source
+        Custom::Voice::AiVoiceCallback.new(source).finish!(params) if source
+        head :no_content
+      end
+
       # Twilio asks for the action of the <Connect> whenever the part with the
       # voice AI ends, and the status of the call says how:
       #
@@ -143,6 +162,15 @@ module Custom
       end
 
       private
+
+      def callback_source
+        return unless twilio_direction == 'outbound-api' && twilio_from == inbox_channel.phone_number
+        return if params[:dialer_sid].present?
+
+        source = inbox_calls.find_by(id: params[:source_id], account_id: current_account.id)
+        binding = source&.meta&.dig('ai', 'return_binding')
+        source if binding && binding == Custom::Voice::AiDropReturn.number_binding(source, params[:To])
+      end
 
       # An auto-dialer customer leg reports under a SID the call row does not
       # hold — the row was created before the leg existed — so its URLs carry
@@ -290,23 +318,28 @@ module Custom
           attributes = { status: 'active', started_at: Time.current.iso8601 }
           binding = Custom::Voice::AiDropReturn.inbound_binding(call, twilio_from)
           attributes[:return_binding] = binding if binding
+          attributes[:return_voice_selected] = true if binding && Custom::Voice::AiDropReturn.voice_selected?(call)
           call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end
 
+        stream_twiml(from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}"))
+      end
+
+      def stream_twiml(**parameters)
+        parameters[:channel] = inbox_channel.whatsapp? ? 'whatsapp' : 'normal'
+        parameters[:report_url] = Rails.application.routes.url_helpers.custom_voice_ai_report_url
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
           response.connect(action: ai_return_url) do |connect|
             connect.stream(url: ENV.fetch('VOICE_AI_STREAM_URL')) do |stream|
-              { from: params[:From], to: params[:To], channel: inbox_channel.whatsapp? ? 'whatsapp' : 'normal',
-                token: ai_stream_token(call), report_url: Rails.application.routes.url_helpers.custom_voice_ai_report_url }
-                .each { |name, value| stream.parameter(name: name, value: value) }
+              parameters.each { |name, value| stream.parameter(name: name, value: value) }
             end
           end
         end.to_s
       end
 
-      def ai_stream_token(call)
-        Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', inbox_channel.auth_token, "voice-stream:#{call.provider_call_id}"), padding: false)
+      def stream_signature(payload)
+        Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', inbox_channel.auth_token, payload), padding: false)
       end
 
       def ai_return_url

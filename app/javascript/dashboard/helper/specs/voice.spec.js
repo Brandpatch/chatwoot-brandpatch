@@ -59,6 +59,18 @@ describe('Twilio handoff message updates', () => {
     }
   );
 
+  it('keeps a handoff when a delayed outbound AI callback snapshot arrives', () => {
+    markLocalCall(sid);
+    update({ direction: 'outgoing', ai_status: 'active' });
+    expect(calls.incomingCalls).toHaveLength(1);
+    expect(isLocalCall(sid)).toBe(true);
+    expect(TwilioVoiceClient.endClientCall).not.toHaveBeenCalled();
+
+    update({ direction: 'outgoing', status: 'completed', ai_status: 'ended' });
+    expect(calls.calls).toHaveLength(0);
+    expect(TwilioVoiceClient.endClientCall).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps an in-flight join and still tears down on a terminal update', () => {
     markLocalCall(sid);
     update({});

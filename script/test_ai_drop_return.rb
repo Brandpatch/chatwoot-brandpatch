@@ -10,6 +10,7 @@ require 'time'
 require 'yaml'
 
 ENV['VOICE_AI_SHARED_SECRET'] = 'offline-fixture'
+ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
 class Time
   def self.current = Time.utc(2025, 1, 1, 12)
   def self.zone = self
@@ -248,6 +249,57 @@ class AiDropReturnTest < Minitest::Test
     refute_includes @ai.to_s, Number
     @source.status = 'ringing'
     assert_nil Custom::Voice::AiDropReturnJob.schedule(@source)
+  end
+
+  def test_ai_requires_an_enabled_inbox_at_admission
+    ENV['AI_VOICE_CALLBACK_INBOX_IDS'] = '3'
+    refute Policy.voice_selected?(@source)
+    @account.flags << 'ai_voice_callback_brandpatch'
+    ENV['AI_VOICE_CALLBACK_INBOX_IDS'] = '13, 30, bad'
+    refute Policy.voice_selected?(@source)
+    ENV['AI_VOICE_CALLBACK_INBOX_IDS'] = '13, 3, 30'
+    assert Policy.voice_selected?(@source)
+    assert_equal 'requested', Policy.review_for(@source, @report.merge('devolucionIA' => true)), 'enabling AI mid-call cannot upgrade a request'
+  ensure
+    ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
+  end
+
+  def test_ai_requires_a_direct_request_and_a_signed_capable_report
+    capable = @report.merge('devolucionIA' => true)
+    @ai['return_voice_selected'] = true
+    assert_equal 'ai_requested', Policy.review_for(@source, capable)
+    assert_nil Policy.review_for(@source, capable.except('devolucion'))
+    assert_nil Policy.review_for(@source, capable.merge('devolucion' => Policy::CONSENT.merge('intentos' => 2)))
+    assert_nil Policy.review_for(@source, capable.merge('motivo' => 'no_llamar'))
+    assert_equal 'requested', Policy.review_for(@source, @report)
+    [nil, false, 1, 'true'].each do |invalid|
+      assert_equal 'requested', Policy.review_for(@source, capable.merge('devolucionIA' => invalid))
+    end
+    human = capable.merge('resultado' => 'traspasada', 'codigo' => 'handoff')
+    assert_equal 'requested', Policy.review_for(@source, human)
+    assert_equal 'requested', Policy.review_for(@source, capable.merge('motivo' => 'hablar_con_una_persona'))
+  end
+
+  def test_destination_binding_survives_a_pause_but_rejects_either_number_changing
+    binding = @ai['return_binding']
+    @account.flags.clear
+    assert_nil Policy.inbound_binding(@source, Number)
+    assert_equal binding, Policy.number_binding(@source, Number)
+    refute_equal binding, Policy.number_binding(@source, '+12025550177')
+    @channel.phone_number = '+12025550188'
+    refute_equal binding, Policy.number_binding(@source, Number)
+  end
+
+  def test_a_callback_cannot_authorize_another_even_after_routing_to_the_inbound_agent_queue
+    @source.meta['ai_callback_source_id'] = 42
+    @ai['return_voice_selected'] = true
+    assert_nil Policy.inbound_binding(@source, Number)
+    assert_nil Policy.review_for(@source, @report.merge('devolucionIA' => true))
+    @ai['return_review'] = 'ai_requested'
+    @workflow.perform
+    assert_empty @channel.targets
+    assert_equal 1, Call.rows.length
+    refute @source.meta.key?('return_claimed_at')
   end
 
   def test_concurrent_report_and_terminal_jobs_reserve_once_then_join_dials_once

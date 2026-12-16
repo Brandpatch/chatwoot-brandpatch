@@ -76,6 +76,10 @@ class Custom::Voice::AiHandoff
   end
 
   def route!
+    # The customer is already on the line. From this point the agent-facing
+    # leg follows the inbound queue, including presence checks and timeouts.
+    # The provider SID, outbound message and source link remain unchanged.
+    call.update!(direction: :incoming) if call.meta['ai_callback_source_id']
     call.merge_ai!(status: handoff_status, returned_at: Time.current.iso8601)
     :route
   end

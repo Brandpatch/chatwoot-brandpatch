@@ -699,7 +699,7 @@ una falla técnica. Tampoco autoriza una llamada.
   en Twilio, la identidad de la línea entrante, el contacto, sus preferencias,
   la conversación y cualquier contacto posterior. Si hay otro registro con el
   mismo número en la cuenta se omite la devolución.
-- El marcador reserva primero a una persona disponible. El agente recibe la
+- En el modo con agente, el marcador reserva primero a una persona disponible. El agente recibe la
   conversación original y puede leer el resumen antes de hablar. Al unirse,
   se comprueban de nuevo las condiciones antes de marcar. La solicitud queda
   consumida aunque no haya agentes o se pierda la respuesta del proveedor.
@@ -712,6 +712,20 @@ Antes de activar la opción, comprobar en un entorno de pruebas los eventos
 reales de Rails, la cola de trabajos, el estado del proveedor y la unión del
 agente con un número interno. Desactivar la opción bloquea los intentos antes
 de marcar, sin interrumpir las llamadas que ya están conectadas.
+
+### Devolución automática con la asistente de voz
+
+En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada y haber recibido el aviso de que podría llamar la asistente o una persona. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
+
+1. Desplegar primero [el servidor de voz compatible](https://github.com/COMPINCHE-LLC/superagent-IA/pull/340). Comprobar que la línea usa Alejandro y que el informe firmado llega a Chatwoot. Después actualizar web y workers de Chatwoot. Mantener las opciones desactivadas durante el despliegue.
+2. Probar en una cuenta interna con un buzón telefónico propio, fuera del perfil de entrenamiento y de la cuenta compartida de pruebas. Configurar `AI_VOICE_CALLBACK_INBOX_IDS` en web y workers con los ID de buzón separados por comas. La lista vacía deshabilita el modo automático. Activar `auto_dialer_brandpatch`, `ai_drop_return_brandpatch` y `ai_voice_callback_brandpatch`. Las dos primeras opciones permiten devoluciones con agentes en toda la cuenta. La lista limita únicamente las devoluciones con IA.
+3. Confirmar que la línea tiene voz entrante, que el contacto participa en el porcentaje de atención con IA, que no hay una pausa y que `VOICE_AI_STREAM_URL` usa WSS. El informe firmado debe incluir `devolucion`, `devolucionIA: true`, `colgo_cliente` y `caller_hung_up`, sin motivo de traspaso. Se guarda el modo elegido al entrar en la llamada. Se vuelven a comprobar las condiciones antes de marcar y al contestar.
+4. Preguntar por los precios y decir “Si se corta, llámame”. Esperar el aviso y colgar. Al contestar, decir “Sí, por favor” y preguntar por el plan de una semana. Comprobar un solo intento, una sola conversación, dos SID y una nota privada. Pedir después una persona y verificar el timbre, la conversación y el audio en ambos sentidos.
+5. Repetir con buzón de voz, línea ocupada, negativa, nueva llamada entrante y pausa. La asistente solo habla si Twilio clasifica la respuesta como humana. Si falla la creación o se pierde su respuesta, nunca se intenta marcar otra vez. Una devolución no puede generar otra.
+
+La llamada original guarda `return_call_id` cuando se conoce la segunda llamada. La devolución guarda `ai_callback_source_id`. Si la asistente transfiere a una persona, la llamada pasa a la cola entrante y conserva ambos vínculos y el mensaje saliente. En el servidor de voz, los eventos `call started` y `call summary` incluyen `aiCallback: true`.
+
+Para frenar el modo automático, desactivar `ai_voice_callback_brandpatch`. Las nuevas solicitudes pueden seguir llegando al equipo. Para detener ambos tipos de devolución antes de marcar, desactivar `ai_drop_return_brandpatch`. Una llamada ya enviada al proveedor puede sonar. Las llamadas conectadas siguen su curso.
 
 ### Marcador automático (dialer)
 
