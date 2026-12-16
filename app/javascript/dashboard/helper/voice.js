@@ -235,6 +235,20 @@ export function handleVoiceCallUpdated(
     callSid,
   });
 
+  // The AI touches the message before routing. That queued snapshot can
+  // arrive after ring_reassigned, even as this tab joins. Only the explicit
+  // voice_call.unassigned event cancels a turn with no new owner.
+  if (
+    provider === VOICE_CALL_PROVIDERS.TWILIO &&
+    callDirection === 'inbound' &&
+    status === VOICE_CALL_STATUS.RINGING &&
+    message.call?.ai_status &&
+    currentRingAgentId === null &&
+    acceptedByAgentId === null
+  ) {
+    return;
+  }
+
   if (
     !shouldShowCall({
       callDirection,
