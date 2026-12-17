@@ -46,9 +46,13 @@ class VoiceAPI extends ApiClient {
     return axios.get(`${this.baseUrl()}/inbound_call_pause`).then(r => r.data);
   }
 
-  setInboundCallPause(paused) {
+  setInboundCallPause(paused, { duration, startedAt } = {}) {
+    const payload = { paused };
+    if (paused && duration !== undefined) payload.duration_minutes = duration;
+    if (!paused && startedAt) payload.expected_paused_at = startedAt;
+
     return axios
-      .patch(`${this.baseUrl()}/inbound_call_pause`, { paused })
+      .patch(`${this.baseUrl()}/inbound_call_pause`, payload)
       .then(r => r.data);
   }
 }

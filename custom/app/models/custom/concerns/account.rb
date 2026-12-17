@@ -26,6 +26,7 @@ module Custom
       # Custom::CustomRole already carried an explicit class_name: '::Account'
       # against exactly this. A concern adds no constant, so it cannot repeat it.
       BRANDPATCH_INBOUND_CALLS_PAUSED_AT = 'brandpatch_inbound_calls_paused_at'
+      BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL = 'brandpatch_inbound_calls_paused_until'
 
       included do
         has_many :brandpatch_custom_roles, class_name: 'Custom::CustomRole', foreign_key: :account_id,
@@ -37,24 +38,43 @@ module Custom
         brandpatch_inbound_calls_paused_at.present?
       end
 
-      def brandpatch_inbound_calls_paused_at
+      # A missing deadline means manual resume, including every existing pause.
+      # Evaluate it on read so routing resumes even when no worker is running.
+      def brandpatch_inbound_calls_paused_at(now: Time.current)
         epoch = settings.to_h[BRANDPATCH_INBOUND_CALLS_PAUSED_AT]
-        epoch.present? ? Time.zone.at(epoch.to_i) : nil
+        return if epoch.blank?
+
+        deadline = brandpatch_inbound_calls_paused_until
+        Time.zone.at(epoch.to_i) unless deadline && deadline <= now
       end
 
-      # Re-pausing keeps the original instant: "paused since" is only worth
-      # showing if a second click cannot quietly reset it back to nothing. One
-      # switch is much easier to forget than 544 unassignments were.
-      def brandpatch_pause_inbound_calls!
-        return if brandpatch_inbound_calls_paused?
-
-        update!(settings: settings.to_h.merge(BRANDPATCH_INBOUND_CALLS_PAUSED_AT => Time.zone.now.to_i))
+      def brandpatch_inbound_calls_paused_until
+        epoch = settings.to_h[BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL]
+        Time.zone.at(epoch.to_i) if epoch.present?
       end
 
-      def brandpatch_resume_inbound_calls!
-        return unless brandpatch_inbound_calls_paused?
+      # Read under the row lock so a duplicate click or another supervisor
+      # cannot accidentally extend a meeting or convert it to an indefinite pause.
+      def brandpatch_pause_inbound_calls!(duration_minutes: nil)
+        with_lock do
+          now = Time.current
+          next if brandpatch_inbound_calls_paused_at(now: now)
 
-        update!(settings: settings.to_h.except(BRANDPATCH_INBOUND_CALLS_PAUSED_AT))
+          changes = settings.to_h.except(BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL)
+          changes[BRANDPATCH_INBOUND_CALLS_PAUSED_AT] = now.to_i
+          changes[BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL] = now.to_i + duration_minutes * 60 if duration_minutes
+          update!(settings: changes)
+        end
+      end
+
+      def brandpatch_resume_inbound_calls!(expected_paused_at: nil)
+        with_lock do
+          started = settings.to_h[BRANDPATCH_INBOUND_CALLS_PAUSED_AT]
+          next unless started
+          next if expected_paused_at && expected_paused_at.to_s != started.to_s
+
+          update!(settings: settings.except(BRANDPATCH_INBOUND_CALLS_PAUSED_AT, BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL))
+        end
       end
     end
   end

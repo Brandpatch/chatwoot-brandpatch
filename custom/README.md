@@ -654,6 +654,97 @@ defecto de una saliente fallida dice que la llamada no fue atendida, no que el
 contacto no atendió: eso último era falso para un número inexistente y hacía que
 el agente insistiera contra un número mal cargado.
 
+### Pausa de llamadas y traspasos desde la IA
+
+En **Ajustes de la cuenta → Pausar llamadas entrantes**, el administrador
+elige 15, 30 o 60 minutos, o bien reanudación manual. La pausa afecta a todo
+el equipo de la cuenta. Para una reunión, elegir la duración prevista. El
+panel indica cuándo se reanudará el timbrado. Las pausas antiguas y las
+peticiones sin duración conservan la reanudación manual.
+
+- Una pausa evita el timbrado automático. El equipo sigue viendo los chats.
+  La llamada que ya está en curso no se corta.
+- Si la IA intenta un traspaso durante la pausa, se crea una nota privada
+  en la conversación. El cliente escucha que las llamadas están en pausa,
+  que puede escribir por el chat y que puede marcar **1** para esperar.
+  Si no marca 1, se registra una llamada no atendida. Esta salida no activa
+  una devolución automática.
+- Si decide esperar, el equipo puede atender manualmente. Al terminar la
+  pausa, la siguiente revisión de la cola puede hacer sonar el teléfono
+  de un agente disponible. Se mantiene el intervalo configurado por línea.
+- El límite de espera tras la IA empieza al entrar en la cola. Una llamada
+  con un traspaso solicitado no prueba que alguien haya contestado. Consultar
+  los turnos de timbrado y la unión a la conferencia para verificarlo.
+
+Para probar en una línea interna, pausar el timbrado, pedir hablar con una
+persona y comprobar la nota. Probar tanto el silencio como la tecla 1.
+Reanudar con el cliente en espera y confirmar que solo suena un agente y que
+ambas partes se oyen. Repetir con el equipo disponible desde el principio.
+La configuración de devolución de llamadas es independiente de esta prueba.
+
+### Devolución de llamada por interrupción
+
+La opción `ai_drop_return_brandpatch` viene apagada. Requiere también
+`auto_dialer_brandpatch` y una línea telefónica de voz con llamadas entrantes
+habilitadas. Quedan fuera las prácticas y WhatsApp. Web y Sidekiq requieren
+el mismo valor de `AI_DROP_RETURN_SCOPE`. Si falta, está mal formado o venció,
+no se permite ninguna devolución. Para una prueba individual, seguir los
+pasos de la sección siguiente. El valor `all` permite las devoluciones
+habituales con agentes en todas las líneas aptas de las cuentas habilitadas.
+
+Si el cliente pide expresamente que lo llamen si se corta, Alejandro puede
+incluir `devolucion` en el informe firmado de esa llamada. La solicitud solo
+vale para un intento al mismo número. Una desconexión por sí sola no demuestra
+una falla técnica. Tampoco autoriza una llamada.
+
+- El informe y el cierre pueden llegar en cualquier orden. Se revisa el caso
+  35 segundos después de tener ambos datos. La ventana vence a los cinco minutos.
+- Si se cortó antes de llegar a una persona, se comprueban el fin de la llamada
+  en Twilio, la identidad de la línea entrante, el contacto, sus preferencias,
+  la conversación y cualquier contacto posterior. Si hay otro registro con el
+  mismo número en la cuenta se omite la devolución.
+- En el modo con agente, el marcador reserva primero a una persona disponible. El agente recibe la
+  conversación original y puede leer el resumen antes de hablar. Al unirse,
+  se comprueban de nuevo las condiciones antes de marcar. La solicitud queda
+  consumida aunque no haya agentes o se pierda la respuesta del proveedor.
+- Un traspaso que figura como completado sin constancia de atención requiere
+  revisión humana. Si tampoco hay registro de timbrado, se puede dejar una
+  nota privada. Ese resultado ambiguo nunca inicia una llamada.
+
+La prueba local `ruby script/test_ai_drop_return.rb` usa datos inventados.
+Antes de activar la opción, comprobar en un entorno de pruebas los eventos
+reales de Rails, la cola de trabajos, el estado del proveedor y la unión del
+agente con un número interno. Desactivar la opción bloquea los intentos antes
+de marcar, sin interrumpir las llamadas que ya están conectadas.
+
+### Devolución automática con la asistente de voz
+
+En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada y haber recibido el aviso de que podría llamar la asistente o una persona. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
+
+1. Desplegar primero [el servidor de voz compatible](https://github.com/COMPINCHE-LLC/superagent-IA/pull/340). Comprobar que la línea usa Alejandro y que el informe firmado llega a Chatwoot. Después actualizar web y workers de Chatwoot. Mantener las opciones desactivadas durante el despliegue.
+2. Elegir una línea telefónica con un contacto real de prueba fuera del perfil de entrenamiento y de la cuenta compartida de pruebas. En web y Sidekiq, configurar `AI_VOICE_CALLBACK_INBOX_IDS` con el ID de ese buzón y `AI_DROP_RETURN_SCOPE` con el valor firmado que se describe abajo. Verificar ambos procesos antes de activar `ai_drop_return_brandpatch` y `ai_voice_callback_brandpatch`. Se requiere `auto_dialer_brandpatch` y habilitarlo afecta también al marcador de ventas. Una lista vacía impide la devolución con IA.
+3. Confirmar que la línea tiene voz entrante, que el contacto participa en el porcentaje de atención con IA, que no hay una pausa y que `VOICE_AI_STREAM_URL` usa WSS. El informe firmado debe incluir `devolucion`, `devolucionIA: true`, `colgo_cliente` y `caller_hung_up`, sin motivo de traspaso. Se guarda el modo elegido al entrar en la llamada. Se vuelven a comprobar las condiciones antes de marcar y al contestar.
+4. Preguntar por los precios y decir “Si se corta, llámame”. Esperar el aviso y colgar. Al contestar, decir “Sí, por favor” y preguntar por el plan de una semana. Comprobar un solo intento, una sola conversación, dos SID y una nota privada. Pedir después una persona y verificar el timbre, la conversación y el audio en ambos sentidos.
+5. Repetir con buzón de voz, línea ocupada, negativa, nueva llamada entrante y pausa. La asistente solo habla si Twilio clasifica la respuesta como humana. Si falla la creación o se pierde su respuesta, nunca se intenta marcar otra vez. Una devolución no puede generar otra.
+
+La llamada original guarda `return_call_id` cuando se conoce la segunda llamada. La devolución guarda `ai_callback_source_id`. Si la asistente transfiere a una persona, la llamada pasa a la cola entrante y conserva ambos vínculos y el mensaje saliente. En el servidor de voz, los eventos `call started` y `call summary` incluyen `aiCallback: true`.
+
+#### Prueba de una hora con un único contacto
+
+Con el código desplegado y las devoluciones apagadas, verificar una llamada entrante anterior de ese contacto, su número E.164 autorizado, la cuenta y el buzón. En Rails, generar el valor de `AI_DROP_RETURN_SCOPE` con las variables locales ya verificadas. Evitar registrar el número o el valor generado en logs, tickets o el historial de comandos.
+
+```ruby
+previous = Custom::Call.twilio.find_by!(account_id: account_id, inbox_id: inbox_id, id: call_id, direction: :incoming)
+scope = Custom::Voice::AiDropReturn.trial_scope(previous, expected_number: verified_number)
+raise 'Revisar el contacto y la línea' unless scope
+```
+
+Usar el mismo valor en Rails y Sidekiq. Comprobar que ambos procesos tienen el mismo inicio de prueba mediante `Custom::Voice::AiDropReturn.trial_start`. La ventana dura 3600 segundos desde la emisión y exige una nueva llamada. La firma vincula la cuenta, el buzón, el contacto y ambos números. Se comprueba al entrar, al procesar el informe, al marcar y al contestar. Cada solicitud conserva su ventana original. Si la prueba caduca o cambia, se descarta la solicitud. No se reserva un agente ni se devuelve una llamada con una persona durante la prueba. Las llamadas entrantes y los traspasos en curso siguen su ruta habitual.
+
+Al terminar, desactivar `ai_drop_return_brandpatch` y retirar el valor de prueba de ambos procesos. Usar `AI_DROP_RETURN_SCOPE=all` solo para un despliegue general autorizado o en una cuenta aislada. En ese modo, `AI_VOICE_CALLBACK_INBOX_IDS` limita la IA y las demás líneas aptas conservan el flujo con agentes.
+
+Para frenar el modo automático, desactivar `ai_voice_callback_brandpatch`. En el modo general, las nuevas solicitudes pueden seguir llegando al equipo. Para detener ambos tipos de devolución antes de marcar, desactivar `ai_drop_return_brandpatch`. Una llamada ya enviada al proveedor puede sonar. Las llamadas conectadas siguen su curso.
+
 ### Marcador automático (dialer)
 
 Llamadas salientes a leads que dispara nuestro sistema de leads, sin que el
@@ -664,7 +755,7 @@ cliente se lo llama recién cuando ese agente ya está dentro de la conferencia.
 **Flag**: `auto_dialer_brandpatch` (`feature_flags_ext_1`, `enabled: false`),
 aparte de `channel_voice_brandpatch`. Con el flag apagado los endpoints
 devuelven 404 y nada más cambia: todo el resto del flujo se activa sólo para
-llamadas que llevan `meta['dialer']`, y sólo este endpoint las crea.
+llamadas que llevan `meta['dialer']`, y también las crea el flujo de devolución cuando ambas opciones están habilitadas.
 
 **Flujo:**
 

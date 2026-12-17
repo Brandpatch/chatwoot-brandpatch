@@ -16,7 +16,14 @@ module Custom
       pattr_initialize [:inbox!, :requester!, :phone_number!, :external_id!, :name, :note, { metadata: {} }]
 
       def perform!
-        call = Custom::Voice::CallRouter.new(inbox: inbox).reserve_for_dialer! { |agent| build_call!(agent) }
+        self.class.assign!(inbox: inbox, note: note) { |agent| build_call!(agent) }
+      end
+
+      # The return path already owns a contact and conversation. Share reservation and
+      # notification, without resolving another contact from a number or creating a lead.
+      def self.assign!(inbox:, note:, &build)
+        call = Custom::Voice::CallRouter.new(inbox: inbox).reserve_for_dialer!(&build)
+        return unless call
 
         Custom::Voice::DialerAgentJoinTimeoutJob.set(wait: AGENT_JOIN_TIMEOUT).perform_later(call.id)
         # To the agent's own stream rather than the account's: the payload

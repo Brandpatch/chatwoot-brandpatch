@@ -299,3 +299,11 @@
   display_name: Auto Dialer (Brandpatch)
   enabled: false
   column: feature_flags_ext_1
+- name: ai_drop_return_brandpatch
+  display_name: One requested voice callback after a disconnection (Brandpatch)
+  enabled: false
+  column: feature_flags_ext_1
+- name: ai_voice_callback_brandpatch
+  display_name: AI voice for requested callbacks on selected inboxes (Brandpatch)
+  enabled: false
+  column: feature_flags_ext_1
