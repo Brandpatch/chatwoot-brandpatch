@@ -76,6 +76,13 @@ delete_old_training_recordings_job:
   class: 'Custom::Voice::DeleteOldTrainingRecordingsJob'
   queue: scheduled_jobs
 
+# executed every minute (COM-1988)
+# closes availability spans whose dashboard heartbeat grace expired
+agent_availability_sweep_job:
+  cron: '*/1 * * * *'
+  class: 'Custom::AgentAvailability::SweepJob'
+  queue: scheduled_jobs
+
 # executed every 12 hours
 # to remove orphan conversations without contact
 remove_orphan_conversations_job:
