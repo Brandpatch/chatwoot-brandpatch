@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - develop
-      - feature/com-1987-availability-tracker
 
 jobs:
   build-and-push:
