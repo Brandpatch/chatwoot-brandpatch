@@ -1,0 +1,285 @@
+# frozen_string_literal: true
+
+# Consent is conditional on losing the call before reaching someone. Neither a
+# transfer, a socket close nor a no-answer status is permission on its own.
+class Custom::Voice::AiDropReturn
+  CONSENT = { 'tipo' => 'si_se_corta', 'consentimiento' => 'explicito', 'intentos' => 1 }.freeze
+  RESULTS = { 'colgo_cliente' => 'caller_hung_up', 'traspasada' => 'handoff' }.freeze
+  E164 = /\A\+[1-9]\d{6,14}\z/
+  AGE_SECONDS = (30..300).freeze
+  TRIAL_SECONDS = 3600
+
+  # A shared line needs a narrower first rollout than the per-inbox switch.
+  # Use a previous inbound call to bind one test window without configuring
+  # either phone number in plain text. No previously ended call is eligible.
+  def self.trial_scope(previous, expected_number:, issued_at: Time.current.to_i)
+    return unless previous.incoming? && previous.twilio? && previous.contact&.phone_number == expected_number
+
+    secret = ENV['VOICE_AI_SHARED_SECRET']
+    number = expected_number
+    line = previous.inbox.channel.phone_number
+    return if secret.to_s.strip.empty? || secret == 'none' || !E164.match?(number.to_s) || !E164.match?(line.to_s)
+
+    fields = [issued_at, previous.account_id, previous.inbox_id, previous.contact_id, line, number]
+    digest = OpenSSL::HMAC.hexdigest('SHA256', secret, "return-trial:#{fields.join(':')}")
+    "trial:#{issued_at}:#{digest}"
+  end
+
+  # Only explicit 'all' permits the regular AI and human workflows. A trial
+  # is AI-only. A worker with missing settings must never dial by default.
+  def self.full_rollout? = ENV['AI_DROP_RETURN_SCOPE'] == 'all'
+
+  def self.trial_start
+    ENV['AI_DROP_RETURN_SCOPE'].to_s[/\Atrial:([0-9]{10}):[0-9a-f]{64}\z/, 1]&.to_i
+  end
+
+  def self.in_scope?(source)
+    return !source.meta.dig('ai', 'return_trial') if full_rollout?
+
+    issued_at = trial_start
+    return false if source.meta.dig('ai', 'return_binding') && source.meta.dig('ai', 'return_trial') != issued_at
+    return false unless issued_at && (0...TRIAL_SECONDS).cover?(Time.current.to_i - issued_at)
+    return false unless source.created_at && source.created_at.to_i >= issued_at && voice_selected?(source)
+
+    ENV['AI_DROP_RETURN_SCOPE'] == trial_scope(source, expected_number: source.contact&.phone_number, issued_at: issued_at)
+  end
+
+  def self.enabled?(source)
+    # A live AI callback transferred into the inbound queue is still a return.
+    return false if source.meta['ai_callback_source_id']
+    return false unless source.incoming? && source.twilio? && source.inbox.channel_type == 'Channel::TwilioSms'
+    return false unless source.account.feature_enabled?('ai_drop_return_brandpatch') && source.account.feature_enabled?('auto_dialer_brandpatch')
+
+    channel = source.inbox.channel
+    channel.sms? && channel.voice_enabled? && channel.inbound_calls_enabled? && !channel.training? && in_scope?(source)
+  end
+
+  def self.voice_selected?(source)
+    ENV.fetch('AI_VOICE_CALLBACK_INBOX_IDS', '').split(',').map(&:strip).include?(source.inbox_id.to_s) &&
+      source.account.feature_enabled?('ai_voice_callback_brandpatch')
+  end
+
+  # Capture the signed inbound From before a mutable contact or conversation can
+  # change. No additional phone number is saved or passed to the job.
+  def self.inbound_binding(source, number)
+    return unless enabled?(source)
+    return unless full_rollout? || source.contact&.phone_number == number
+
+    number_binding(source, number)
+  end
+
+  # A signed terminal webhook may arrive after a pause, opt-out or change
+  # of contact number. Validate the original destination independently of
+  # current eligibility so the call can still close.
+  def self.number_binding(source, number)
+    return unless E164.match?(number.to_s)
+
+    secret = ENV['VOICE_AI_SHARED_SECRET']
+    return if secret.to_s.strip.empty? || secret == 'none'
+
+    identity = [source.account_id, source.inbox_id, source.contact_id, source.conversation_id,
+                source.provider_call_id, source.inbox.channel.phone_number, number]
+    OpenSSL::HMAC.hexdigest('SHA256', secret, "return:#{identity.join(':')}")
+  end
+
+  def self.callback?(call)
+    call.dialer&.key?('return_source_id')
+  end
+
+  # A terminal write saves the full meta hash. Reload under the same lock as
+  # the signed report and customer SID writers. On a return, a late answer
+  # must not revive the call after its agent left.
+  def self.record_status(call, status)
+    return yield unless call.incoming? || callback?(call) || call.meta['ai_callback_source_id']
+
+    call.with_lock do
+      next false if call.terminal? || call.status == status
+
+      yield
+    end
+  end
+
+  def self.review_for(source, report)
+    return unless source.meta.dig('ai', 'return_binding') && enabled?(source)
+    return unless report['callSid'] == source.provider_call_id && report['canal'] == 'normal'
+    return unless RESULTS.key?(report['resultado']) && report['codigo'] == RESULTS[report['resultado']]
+    return if %w[no_llamar pedir_llamada canal_pausado caso_con_persona].include?(report['motivo'])
+    if CONSENT.eql?(report['devolucion'])
+      # Record the chosen mode before queueing. An emergency shutoff must
+      # suppress a pending AI return, never redirect it to the agent dialer.
+      direct = report['resultado'] == 'colgo_cliente' && report['motivo'].nil?
+      if direct && report['devolucionIA'] == true && source.meta.dig('ai', 'return_voice_selected') == true
+        return 'ai_requested'
+      end
+
+      return full_rollout? ? 'requested' : nil
+    end
+
+    'note' if report['resultado'] == 'traspasada' && full_rollout?
+  end
+
+  # The outbound lock is held first. During reservation the source only
+  # creates a new outbound row, never locks an existing one. Commit the
+  # single use on the source in the same transaction as the outbound phase,
+  # so even a stale awaiting_agent snapshot cannot issue a second dial.
+  def self.claim_target!(outbound)
+    return unless outbound.outgoing? && outbound.ringing? && outbound.accepted_by_agent_id
+
+    source = Custom::Call.find_by(id: outbound.dialer['return_source_id'], account_id: outbound.account_id,
+                                  inbox_id: outbound.inbox_id, conversation_id: outbound.conversation_id, contact_id: outbound.contact_id)
+    source&.with_lock do
+      next unless source.meta['return_call_id'] == outbound.id && source.meta['return_claimed_at']
+      next :already_claimed if source.meta['return_dial_claimed_at']
+
+      age = Time.current.to_i - outbound.dialer['requested_at'].to_i
+      next unless (0...Custom::Voice::DialerCallBuilder::AGENT_JOIN_TIMEOUT.to_i).cover?(age)
+
+      target = new(source).eligible_number(outbound)
+      source.update!(meta: source.meta.merge('return_dial_claimed_at' => Time.current.to_i)) if target
+      target
+    end
+  end
+
+  def initialize(source)
+    @source = source
+  end
+
+  def perform
+    return unless claim!
+
+    if ai['return_review'] == 'note' || ambiguous_transfer?
+      private_note(:ai_unstaffed) unless Custom::CallRingAttempt.exists?(account_id: source.account_id, call_id: source.id)
+      return
+    end
+    return unless provider_closed?
+    return Custom::Voice::AiVoiceCallback.new(source).dial! if ai['return_review'] == 'ai_requested'
+
+    note = text(:ai_drop_return)
+    Custom::Voice::DialerCallBuilder.assign!(inbox: source.inbox, note: note) do |agent|
+      source.with_lock do
+        next unless eligible_number
+
+        outbound = Custom::Voice::OutboundCallBuilder.perform!(
+          account: source.account, inbox: source.inbox, user: agent, contact: source.contact, conversation: source.conversation,
+          dialer: { 'external_id' => "ai-return-#{source.id}", 'return_source_id' => source.id,
+                    'phase' => 'awaiting_agent', 'requested_at' => Time.current.to_i }
+        )
+        source.update!(meta: source.meta.merge('return_call_id' => outbound.id))
+        outbound
+      end
+    end
+  rescue Custom::Voice::CallRouter::DialerUnavailable
+    private_note(:ai_return_unavailable)
+  end
+
+  def eligible_number(outbound = nil, review: 'requested')
+    return if review == 'requested' && !self.class.full_rollout?
+    return unless ai['return_review'] == review && !ambiguous_transfer? && eligible?(outbound)
+
+    source.contact.phone_number
+  end
+
+  private
+
+  attr_reader :source
+
+  def ai
+    source.meta.fetch('ai', {})
+  end
+
+  # Commit before asking for an agent. A worker retry after an uncertain create
+  # cannot create a second dialer call, even after the first call is terminal.
+  def claim!
+    source.with_lock do
+      next false if source.meta['return_claimed_at'] || source.meta['return_call_id']
+      next false unless %w[requested ai_requested note].include?(ai['return_review']) && eligible?
+
+      source.update!(meta: source.meta.merge('return_claimed_at' => Time.current.to_i))
+    end
+  end
+
+  def eligible?(outbound = nil)
+    return false unless self.class.enabled?(source) && !source.account.brandpatch_inbound_calls_paused?
+    return false unless interrupted? && current_contact? && fresh?
+    return false if Custom::CallRingAttempt.exists?(account_id: source.account_id, call_id: source.id, outcome: 'answered')
+    return false if ::ReportingEvent.exists?(account_id: source.account_id, conversation_id: source.conversation_id,
+                                            name: 'conversation_resolved', event_end_time: source.created_at..)
+
+    !other_contact?(outbound)
+  end
+
+  # A transfer can be marked completed without an agent or a ring. This
+  # qualifies only for internal review, even with conditional permission.
+  def ambiguous_transfer?
+    source.status == 'completed' && source.ai_status == 'transferred' && source.ai_resultado == 'traspasada'
+  end
+
+  def interrupted?
+    # A transfer offered the paused-team message has its own follow-up.
+    # Resuming the team later does not turn that ending into a dropped call.
+    return false if ai['pause_offered_at']
+    return false if source.accepted_by_agent_id || source.started_at || source.end_reason == 'agent_hangup' || ai['motivo'] == 'no_llamar'
+
+    ambiguous_transfer? ||
+      (source.status == 'completed' && source.ai_status == 'ended' && source.ai_resultado == 'colgo_cliente') ||
+      (source.status == 'no_answer' && source.ai_status == 'transferred' && source.ai_resultado == 'traspasada')
+  end
+
+  def current_contact?
+    contact = source.contact
+    thread = source.conversation
+    return false unless contact && !contact.blocked? && contact.account_id == source.account_id && source.inbox.account_id == source.account_id
+    return false unless thread&.open? && thread.account_id == source.account_id
+    return false unless thread.contact_id == contact.id && thread.inbox_id == source.inbox_id
+    return false unless thread.contact_inbox&.source_id == contact.phone_number
+    return false if %w[do_not_call no_llamar].any? { |key| ActiveModel::Type::Boolean.new.cast(contact.custom_attributes&.dig(key)) }
+    # The phone/account index is not unique. An opt-out or later call may live
+    # on another contact, including one created while waiting for the agent.
+    return false if ::Contact.where(account_id: source.account_id, phone_number: contact.phone_number).where.not(id: contact.id).exists?
+
+    binding = self.class.inbound_binding(source, contact.phone_number)
+    binding && ai['return_binding'] == binding
+  end
+
+  def fresh?
+    now = Time.current.to_i
+    return false unless source.ended_at.is_a?(Integer) && AGE_SECONDS.cover?(now - source.ended_at)
+
+    (0..600).cover?(now - Time.iso8601(ai['report_received_at'].to_s).to_i)
+  rescue ArgumentError
+    false
+  end
+
+  def other_contact?(outbound)
+    calls = Custom::Call.where(account_id: source.account_id, contact_id: source.contact_id).where.not(id: [source.id, outbound&.id].compact)
+    return true if calls.active.exists? || calls.where(created_at: source.created_at..).exists?
+    return true if calls.exists?(["meta->'ai'->>'motivo' = ?", 'no_llamar'])
+
+    messages = ::Message.where(account_id: source.account_id, conversation_id: source.contact.conversations.select(:id))
+    return true if messages.chat.where(created_at: source.created_at..).where.not(id: [source.message_id, outbound&.message_id].compact).exists?
+
+    # Rails store may wrap content_attributes in a JSON string.
+    messages.where(private: true, sender_type: 'AgentBot').exists?(
+      ["(content_attributes #>> '{}') ~ ?", '"alejandro_handoff_reason"\\s*:\\s*"no_llamar"']
+    )
+  end
+
+  # A local timeout can race another webhook. Confirm that this same inbound
+  # provider leg has ended before reserving anyone. Never dial on uncertainty.
+  def provider_closed?
+    channel = source.inbox.channel
+    leg = channel.client.calls(source.provider_call_id).fetch
+    leg.status == 'completed' && leg.direction == 'inbound' && leg.from == source.contact.phone_number && leg.to == channel.phone_number &&
+      leg.end_time && AGE_SECONDS.cover?(Time.current.to_i - leg.end_time.to_i)
+  rescue ::Twilio::REST::TwilioError
+    false
+  end
+
+  def text(key)
+    I18n.t("conversations.voice.#{key}", locale: source.account.locale, default: I18n.t("conversations.voice.#{key}", locale: :en))
+  end
+
+  def private_note(key)
+    Messages::MessageBuilder.new(nil, source.conversation, { content: text(key), private: true }).perform
+  end
+end

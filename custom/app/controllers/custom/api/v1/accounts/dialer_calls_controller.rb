@@ -28,6 +28,7 @@ module Custom
 
             @calls = Custom::Call.where(account_id: Current.account.id)
                                  .where("calls.meta -> 'dialer' IS NOT NULL")
+                                 .where("calls.meta -> 'dialer' ->> 'return_source_id' IS NULL")
                                  .includes(:contact, :conversation, :accepted_by_agent)
                                  .order(:updated_at, :id)
                                  .page(params[:page]).per(PER_PAGE)

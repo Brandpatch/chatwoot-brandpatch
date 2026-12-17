@@ -43,6 +43,10 @@ module Custom
 
             call.inbox.channel.client.calls(call.provider_leg_sid).update(status: 'completed')
           rescue ::Twilio::REST::RestError => e
+            # A throttled or unavailable provider has not confirmed teardown.
+            # Keep the queue's cleanup marker so the job can retry.
+            raise if call.meta['queue_cleanup_pending'] && (e.status_code.to_i == 429 || e.status_code.to_i >= 500)
+
             Rails.logger.info("VOICE_END_LEG_SKIPPED: call=#{call.id} sid=#{call.provider_leg_sid} #{e.message}")
           end
 
@@ -54,7 +58,9 @@ module Custom
           # assigned to somebody who never talked. The conference webhook's own
           # claim path has always checked this; only the click path did not.
           def claim_call!(user)
-            raise CustomExceptions::CallWithAi if call.ai_active?
+            # The outbound callback is reserved for AI while the customer
+            # phone is still ringing, before there is a stream to mark active.
+            raise CustomExceptions::CallWithAi if call.ai_active? || (call.meta['ai_callback_source_id'] && call.routing_deferred?)
 
             reject_absent_caller! if Custom::Voice::CallerPresence.absent?(call)
 

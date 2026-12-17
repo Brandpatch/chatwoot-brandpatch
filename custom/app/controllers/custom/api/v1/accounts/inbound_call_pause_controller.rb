@@ -21,7 +21,15 @@ module Custom
           end
 
           def update
-            paused? ? Current.account.brandpatch_pause_inbound_calls! : Current.account.brandpatch_resume_inbound_calls!
+            if paused?
+              duration = params[:duration_minutes]
+              return head :unprocessable_entity if params.key?(:duration_minutes) && !%w[15 30 60].include?(duration.to_s)
+
+              Current.account.brandpatch_pause_inbound_calls!(duration_minutes: duration&.to_i)
+            else
+              Current.account.brandpatch_resume_inbound_calls!(expected_paused_at: params[:expected_paused_at])
+            end
+
             render json: payload
           end
 
@@ -35,11 +43,15 @@ module Custom
           end
 
           def payload
-            paused_at = Current.account.brandpatch_inbound_calls_paused_at
+            now = Time.current
+            paused_at = Current.account.brandpatch_inbound_calls_paused_at(now: now)
+            deadline = paused_at && Current.account.brandpatch_inbound_calls_paused_until
 
             {
               paused: paused_at.present?,
-              paused_at: paused_at&.to_i
+              paused_at: paused_at&.to_i,
+              paused_until: deadline&.to_i,
+              seconds_remaining: deadline && deadline.to_i - now.to_i
             }
           end
         end

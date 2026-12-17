@@ -79,6 +79,25 @@ module Custom
         finish_language_menu!(call, 'es')
       end
 
+      # Twilio signs the original source id in both URLs. The customer's
+      # outbound leg has its own CallSid, used by all subsequent AI reports.
+      def ai_callback
+        source = callback_source
+        call = source && Custom::Voice::AiVoiceCallback.new(source).answer!(params)
+        return render xml: hangup_twiml unless call
+
+        from = params[:To]
+        to = params[:From]
+        token = stream_signature("voice-callback:#{call.provider_call_id}:#{source.provider_call_id}:#{from}:#{to}")
+        render xml: stream_twiml(from: from, to: to, token: token, callback_source_sid: source.provider_call_id)
+      end
+
+      def ai_callback_status
+        source = callback_source
+        Custom::Voice::AiVoiceCallback.new(source).finish!(params) if source
+        head :no_content
+      end
+
       # Twilio asks for the action of the <Connect> whenever the part with the
       # voice AI ends, and the status of the call says how:
       #
@@ -95,9 +114,13 @@ module Custom
       def ai_return
         call = inbox_calls.find_by!(provider_call_id: twilio_call_sid)
         raise ArgumentError, "Call #{call.id} was not sent to the AI" unless call.ai?
-        return finish_ai_call!(call) if params[:CallStatus] == 'completed'
+        render_handoff(call, Custom::Voice::AiHandoff.new(call).start(completed: params[:CallStatus] == 'completed'))
+      end
 
-        return_call_to_agents!(call)
+      def ai_wait
+        call = inbox_calls.find_by!(provider_call_id: twilio_call_sid)
+        wait = params[:Digits] == '1' && params[:CallStatus] != 'completed'
+        render_handoff(call, Custom::Voice::AiHandoff.new(call).choose(wait: wait))
       end
 
       def conference_status
@@ -139,6 +162,15 @@ module Custom
       end
 
       private
+
+      def callback_source
+        return unless twilio_direction == 'outbound-api' && twilio_from == inbox_channel.phone_number
+        return if params[:dialer_sid].present?
+
+        source = inbox_calls.find_by(id: params[:source_id], account_id: current_account.id)
+        binding = source&.meta&.dig('ai', 'return_binding')
+        source if binding && binding == Custom::Voice::AiDropReturn.number_binding(source, params[:To])
+      end
 
       # An auto-dialer customer leg reports under a SID the call row does not
       # hold — the row was created before the leg existed — so its URLs carry
@@ -217,6 +249,9 @@ module Custom
       # where the provider reports the death after the agent's leg is already on
       # its way (measured at 506ms).
       def joining_a_dead_call?(call)
+        # If the agent left while a callback was dialing, its customer
+        # must never join an empty conference, even on a late TwiML request.
+        return call.terminal? if Custom::Voice::AiDropReturn.callback?(call)
         return false unless agent_leg?(twilio_from)
         return false unless call.outgoing?
 
@@ -235,28 +270,29 @@ module Custom
         render xml: conference_twiml(call)
       end
 
-      def finish_ai_call!(call)
-        call.merge_ai!(status: 'ended', ended_at: Time.current.iso8601)
-        # kind_for reads status and accepted_by_agent_id too, so the broadcast
-        # waits until process_status_update has written the call's own final
-        # status — otherwise display_kind would still be answered off whatever
-        # status the call had while the AI held it.
-        Custom::Voice::CallStatus::Manager.new(call: call)
-                                          .process_status_update('completed', duration: [Time.current.to_i - call.initiated_at.to_i, 0].max)
-        call.reload.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
-        head :no_content
+      def render_handoff(call, action)
+        return head :no_content if action == :closed
+        return render xml: paused_team_twiml if action == :prompt
+
+        Custom::Voice::InboundCallBuilder.continue_routing!(call) if action == :route
+        call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
+        return render xml: hangup_twiml if action == :finished && params[:CallStatus] != 'completed'
+        return head :no_content if call.terminal?
+
+        render xml: conference_twiml(call)
       end
 
-      # The report of the AI says it asked for a person, and it travels ahead of
-      # this request when the server could send it. Without one, or with one that
-      # says it failed, the call comes back as failed. A report that arrives after
-      # this corrects it (Custom::Voice::AiReportJob).
-      def return_call_to_agents!(call)
-        status = call.meta.dig('ai', 'resultado') == 'traspasada' ? 'transferred' : 'failed'
-        call.merge_ai!(status: status, returned_at: Time.current.iso8601)
-        call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
-        Custom::Voice::InboundCallBuilder.continue_routing!(call)
-        render xml: conference_twiml(call)
+      # The AI line is Spanish (see ai_twiml). Do not inherit the agent's
+      # dashboard locale or promise a callback when the phones are paused.
+      def paused_team_twiml
+        url = Rails.application.routes.url_helpers.custom_twilio_voice_ai_wait_url(phone: inbox_channel.voice_webhook_key)
+        ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          response.gather(num_digits: 1, timeout: 5, action: url, method: 'POST', action_on_empty_result: true) do |gather|
+            gather.say(language: 'es-MX', message: 'En este momento las llamadas al equipo están en pausa. ' \
+                        'Dejé una nota para el equipo. Puedes escribirnos por el chat. Si prefieres esperar en línea, marca uno.')
+          end
+          response.hangup
+        end.to_s
       end
 
       # An inbox with no menu still defers the routing of its calls when it has
@@ -279,23 +315,35 @@ module Custom
       def ai_twiml(call)
         call.update!(language: 'es')
         unless call.ai?
-          call.merge_ai!(status: 'active', started_at: Time.current.iso8601)
+          attributes = { status: 'active', started_at: Time.current.iso8601 }
+          binding = Custom::Voice::AiDropReturn.inbound_binding(call, twilio_from)
+          if binding
+            attributes[:return_binding] = binding
+            trial = Custom::Voice::AiDropReturn.trial_start
+            attributes[:return_trial] = trial if trial
+            attributes[:return_voice_selected] = true if Custom::Voice::AiDropReturn.voice_selected?(call)
+          end
+          call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end
 
+        stream_twiml(from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}"))
+      end
+
+      def stream_twiml(**parameters)
+        parameters[:channel] = inbox_channel.whatsapp? ? 'whatsapp' : 'normal'
+        parameters[:report_url] = Rails.application.routes.url_helpers.custom_voice_ai_report_url
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
           response.connect(action: ai_return_url) do |connect|
             connect.stream(url: ENV.fetch('VOICE_AI_STREAM_URL')) do |stream|
-              { from: params[:From], to: params[:To], channel: inbox_channel.whatsapp? ? 'whatsapp' : 'normal',
-                token: ai_stream_token(call), report_url: Rails.application.routes.url_helpers.custom_voice_ai_report_url }
-                .each { |name, value| stream.parameter(name: name, value: value) }
+              parameters.each { |name, value| stream.parameter(name: name, value: value) }
             end
           end
         end.to_s
       end
 
-      def ai_stream_token(call)
-        Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', inbox_channel.auth_token, "voice-stream:#{call.provider_call_id}"), padding: false)
+      def stream_signature(payload)
+        Base64.urlsafe_encode64(OpenSSL::HMAC.digest('SHA256', inbox_channel.auth_token, payload), padding: false)
       end
 
       def ai_return_url
@@ -383,7 +431,9 @@ module Custom
         parent_sid = params['ParentCallSid'].presence
         lookup_sid = direction == 'outbound-dial' ? parent_sid || call_sid : call_sid
         call = inbox_calls.find_by!(provider_call_id: lookup_sid)
-        call.update!(parent_call_sid: parent_sid) if parent_sid.present? && call.parent_call_sid != parent_sid
+        if parent_sid.present? && call.parent_call_sid != parent_sid
+          call.with_lock { call.update!(parent_call_sid: parent_sid) if call.parent_call_sid != parent_sid }
+        end
         call
       end
 
@@ -472,7 +522,9 @@ module Custom
         return if sid.blank?
         return if call.twilio_conference_sid == sid
 
-        call.update!(twilio_conference_sid: sid)
+        # Conference start and participant join can both load the row before
+        # the first write. A stale meta hash would undo a dial or lose its SID.
+        call.with_lock { call.update!(twilio_conference_sid: sid) if call.twilio_conference_sid != sid }
       end
 
       def verify_twilio_signature!

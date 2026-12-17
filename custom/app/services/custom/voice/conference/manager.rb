@@ -186,9 +186,13 @@ module Custom
           # language menu (T3): it also has no ring agent yet, but offering it
           # here would ring it before the caller even finished picking a
           # language. See Custom::Call#routing_deferred?.
-          Custom::Call
-            .where(inbox_id: call.inbox_id, direction: :incoming, status: 'ringing', current_ring_agent_id: nil)
-            .where("meta->>'routing_deferred' IS DISTINCT FROM 'true'")
+          # Occupancy spans the account. A shared agent leaving another line
+          # can take a waiting caller now, before the next timeout fires.
+          Custom::Call.incoming.twilio
+            .where(account_id: call.account_id, status: 'ringing', current_ring_agent_id: nil, accepted_by_agent_id: nil)
+            # Only our builder writes this flag. Native Enterprise voice and
+            # WhatsApp share the table but use a different queue.
+            .where("meta->>'routing_deferred' = 'false'")
             .where.not(id: call.id)
             .order(created_at: :asc)
             .each { |waiting| assign_waiting_call!(waiting) }
@@ -202,17 +206,13 @@ module Custom
           agent = Custom::Voice::CallRouter
                   .new(inbox: waiting.inbox, exclude_agent_ids: rang_ids, language: waiting.language)
                   .reserve_for!(waiting)
-          return unless agent
+          return if agent.nil? || agent == :stale
 
-          Custom::Voice::RingAttemptTracker.open!(waiting, agent.id)
+          waiting.assign_conversation_to!(agent.id)
 
           waiting.broadcast_voice_call_event(:ring_reassigned,
                                              previous_agent_id: nil,
                                              current_ring_agent_id: agent.id)
-
-          Custom::Voice::CallRingTimeoutJob
-            .set(wait: waiting.inbox.channel.ring_timeout_seconds.seconds)
-            .perform_later(waiting.id, agent.id)
         end
       end
     end
