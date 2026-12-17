@@ -7,6 +7,42 @@ class Custom::Voice::AiDropReturn
   RESULTS = { 'colgo_cliente' => 'caller_hung_up', 'traspasada' => 'handoff' }.freeze
   E164 = /\A\+[1-9]\d{6,14}\z/
   AGE_SECONDS = (30..300).freeze
+  TRIAL_SECONDS = 3600
+
+  # A shared line needs a narrower first rollout than the per-inbox switch.
+  # Use a previous inbound call to bind one test window without configuring
+  # either phone number in plain text. No previously ended call is eligible.
+  def self.trial_scope(previous, expected_number:, issued_at: Time.current.to_i)
+    return unless previous.incoming? && previous.twilio? && previous.contact&.phone_number == expected_number
+
+    secret = ENV['VOICE_AI_SHARED_SECRET']
+    number = expected_number
+    line = previous.inbox.channel.phone_number
+    return if secret.to_s.strip.empty? || secret == 'none' || !E164.match?(number.to_s) || !E164.match?(line.to_s)
+
+    fields = [issued_at, previous.account_id, previous.inbox_id, previous.contact_id, line, number]
+    digest = OpenSSL::HMAC.hexdigest('SHA256', secret, "return-trial:#{fields.join(':')}")
+    "trial:#{issued_at}:#{digest}"
+  end
+
+  # Only explicit 'all' permits the regular AI and human workflows. A trial
+  # is AI-only. A worker with missing settings must never dial by default.
+  def self.full_rollout? = ENV['AI_DROP_RETURN_SCOPE'] == 'all'
+
+  def self.trial_start
+    ENV['AI_DROP_RETURN_SCOPE'].to_s[/\Atrial:([0-9]{10}):[0-9a-f]{64}\z/, 1]&.to_i
+  end
+
+  def self.in_scope?(source)
+    return !source.meta.dig('ai', 'return_trial') if full_rollout?
+
+    issued_at = trial_start
+    return false if source.meta.dig('ai', 'return_binding') && source.meta.dig('ai', 'return_trial') != issued_at
+    return false unless issued_at && (0...TRIAL_SECONDS).cover?(Time.current.to_i - issued_at)
+    return false unless source.created_at && source.created_at.to_i >= issued_at && voice_selected?(source)
+
+    ENV['AI_DROP_RETURN_SCOPE'] == trial_scope(source, expected_number: source.contact&.phone_number, issued_at: issued_at)
+  end
 
   def self.enabled?(source)
     # A live AI callback transferred into the inbound queue is still a return.
@@ -15,7 +51,7 @@ class Custom::Voice::AiDropReturn
     return false unless source.account.feature_enabled?('ai_drop_return_brandpatch') && source.account.feature_enabled?('auto_dialer_brandpatch')
 
     channel = source.inbox.channel
-    channel.sms? && channel.voice_enabled? && channel.inbound_calls_enabled? && !channel.training?
+    channel.sms? && channel.voice_enabled? && channel.inbound_calls_enabled? && !channel.training? && in_scope?(source)
   end
 
   def self.voice_selected?(source)
@@ -26,7 +62,10 @@ class Custom::Voice::AiDropReturn
   # Capture the signed inbound From before a mutable contact or conversation can
   # change. No additional phone number is saved or passed to the job.
   def self.inbound_binding(source, number)
-    number_binding(source, number) if enabled?(source)
+    return unless enabled?(source)
+    return unless full_rollout? || source.contact&.phone_number == number
+
+    number_binding(source, number)
   end
 
   # A signed terminal webhook may arrive after a pause, opt-out or change
@@ -73,10 +112,10 @@ class Custom::Voice::AiDropReturn
         return 'ai_requested'
       end
 
-      return 'requested'
+      return full_rollout? ? 'requested' : nil
     end
 
-    'note' if report['resultado'] == 'traspasada'
+    'note' if report['resultado'] == 'traspasada' && full_rollout?
   end
 
   # The outbound lock is held first. During reservation the source only
@@ -134,6 +173,7 @@ class Custom::Voice::AiDropReturn
   end
 
   def eligible_number(outbound = nil, review: 'requested')
+    return if review == 'requested' && !self.class.full_rollout?
     return unless ai['return_review'] == review && !ambiguous_transfer? && eligible?(outbound)
 
     source.contact.phone_number

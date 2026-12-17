@@ -10,6 +10,7 @@ require 'time'
 require 'yaml'
 
 ENV['VOICE_AI_SHARED_SECRET'] = 'offline-fixture'
+ENV['AI_DROP_RETURN_SCOPE'] = 'all'
 ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
 class Time
   def self.current = Time.utc(2025, 1, 1, 12)
@@ -234,6 +235,82 @@ class AiDropReturnTest < Minitest::Test
     @ai['return_binding'] = Policy.inbound_binding(@source, Number)
     @ai['return_review'] = Policy.review_for(@source, @report)
     @workflow = Policy.new(@source)
+  end
+
+  def with_trial
+    @account.flags << 'ai_voice_callback_brandpatch'
+    ENV['AI_VOICE_CALLBACK_INBOX_IDS'] = '3'
+    ENV['AI_DROP_RETURN_SCOPE'] = Policy.trial_scope(@source, expected_number: Number, issued_at: Time.current.to_i - 200)
+    @ai.delete('return_binding')
+    @ai['return_binding'] = Policy.inbound_binding(@source, Number)
+    @ai['return_trial'] = Policy.trial_start
+    @ai['return_voice_selected'] = true
+    yield
+  ensure
+    ENV['AI_DROP_RETURN_SCOPE'] = 'all'
+    ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
+  end
+
+  def test_trial_only_allows_the_same_caller_contact_account_and_phone_line
+    with_trial do
+      assert_nil Policy.trial_scope(@source, expected_number: '+12025550155')
+      refute_includes ENV['AI_DROP_RETURN_SCOPE'], Number
+      refute_nil @ai['return_binding']
+      assert Policy.enabled?(@source)
+      assert_nil Policy.inbound_binding(@source, '+12025550155')
+      { contact_id: 6, account_id: 10, inbox_id: 4, created_at: Time.current - 201 }.each do |attribute, value|
+        previous = @source[attribute]
+        @source[attribute] = value
+        refute Policy.enabled?(@source)
+        @source[attribute] = previous
+      end
+      @channel.phone_number = '+12025550166'
+      refute Policy.enabled?(@source)
+      @channel.phone_number = @leg.to
+      @contact.phone_number = '+12025550155'
+      refute Policy.enabled?(@source)
+    end
+  end
+
+  def test_trial_is_ai_only_even_when_the_team_is_available
+    with_trial do
+      assert_equal 'ai_requested', Policy.review_for(@source, @report.merge('devolucionIA' => true))
+      assert_nil Policy.review_for(@source, @report)
+      transfer = @report.merge('resultado' => 'traspasada', 'codigo' => 'handoff', 'devolucionIA' => true)
+      assert_nil Policy.review_for(@source, transfer)
+      assert_nil Policy.review_for(@source, transfer.except('devolucion'))
+      assert_nil @workflow.eligible_number
+      @workflow.perform
+      assert_equal 1, Call.rows.size
+      assert_empty @channel.targets
+    end
+  end
+
+  def test_trial_rechecks_expiry_switches_and_worker_scope
+    with_trial do
+      valid = ENV['AI_DROP_RETURN_SCOPE']
+      @ai['return_review'] = 'ai_requested'
+      assert_equal Number, @workflow.eligible_number(review: 'ai_requested')
+      expired = Policy.trial_scope(@source, expected_number: Number, issued_at: Time.current.to_i - 3600)
+      future = Policy.trial_scope(@source, expected_number: Number, issued_at: Time.current.to_i + 1)
+      rotated = Policy.trial_scope(@source, expected_number: Number, issued_at: Time.current.to_i - 190)
+      [nil, '', 'ALL', 'all', 'trial', valid + '0', expired, future, rotated].each do |scope|
+        ENV['AI_DROP_RETURN_SCOPE'] = scope
+        assert_nil @workflow.eligible_number(review: 'ai_requested')
+      end
+      ENV['AI_DROP_RETURN_SCOPE'] = valid
+      @account.flags.delete('ai_voice_callback_brandpatch')
+      refute Policy.enabled?(@source)
+    end
+  end
+
+  def test_missing_scope_cannot_enable_the_human_dialer
+    ENV.delete('AI_DROP_RETURN_SCOPE')
+    refute Policy.enabled?(@source)
+    @workflow.perform
+    assert_equal 1, Call.rows.size
+  ensure
+    ENV['AI_DROP_RETURN_SCOPE'] = 'all'
   end
 
   def test_signed_report_contract

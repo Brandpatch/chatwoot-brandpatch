@@ -317,8 +317,12 @@ module Custom
         unless call.ai?
           attributes = { status: 'active', started_at: Time.current.iso8601 }
           binding = Custom::Voice::AiDropReturn.inbound_binding(call, twilio_from)
-          attributes[:return_binding] = binding if binding
-          attributes[:return_voice_selected] = true if binding && Custom::Voice::AiDropReturn.voice_selected?(call)
+          if binding
+            attributes[:return_binding] = binding
+            trial = Custom::Voice::AiDropReturn.trial_start
+            attributes[:return_trial] = trial if trial
+            attributes[:return_voice_selected] = true if Custom::Voice::AiDropReturn.voice_selected?(call)
+          end
           call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end

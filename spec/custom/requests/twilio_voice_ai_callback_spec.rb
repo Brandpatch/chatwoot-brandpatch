@@ -12,7 +12,7 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
   let(:conversation) { create(:conversation, account: account, inbox: channel.inbox, contact: contact, contact_inbox: contact_inbox) }
   let(:settings) do
     { VOICE_AI_SHARED_SECRET: 'callback-fixture', VOICE_AI_STREAM_URL: 'wss://voice.example.test/stream',
-      AI_VOICE_CALLBACK_INBOX_IDS: channel.inbox.id.to_s }
+      AI_DROP_RETURN_SCOPE: 'all', AI_VOICE_CALLBACK_INBOX_IDS: channel.inbox.id.to_s }
   end
   let(:source) do
     Custom::Call.create!(
@@ -81,6 +81,23 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
     expect(outbound.meta['ai_callback_source_id']).to eq(source.id)
     webhook
     expect(response.body).to include('<Hangup')
+  end
+
+  it 'requires the original trial window when answering an outbound call' do
+    policy = Custom::Voice::AiDropReturn
+    issued = 2.minutes.ago.to_i
+    with_modified_env(settings) do
+      settings[:AI_DROP_RETURN_SCOPE] = policy.trial_scope(source, expected_number: contact.phone_number, issued_at: issued)
+    end
+    source.merge_ai!(return_trial: issued)
+    dial
+    expect(calls).to have_received(:create).once
+    with_modified_env(settings) do
+      settings[:AI_DROP_RETURN_SCOPE] = policy.trial_scope(source, expected_number: contact.phone_number, issued_at: issued + 1)
+    end
+    webhook
+    expect(response.body).to include('<Hangup')
+    expect(outbound).to be_terminal
   end
 
   it 'refuses voicemail, then ignores a late human answer' do
