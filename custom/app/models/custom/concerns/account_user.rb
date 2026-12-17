@@ -18,6 +18,10 @@ module Custom::Concerns::AccountUser
                                          foreign_key: :brandpatch_custom_role_id, inverse_of: :account_users
 
     validate :brandpatch_voice_languages_are_known
+
+    after_commit :brandpatch_record_availability_created, on: :create
+    after_commit :brandpatch_record_availability_changed, on: :update, if: :saved_change_to_availability?
+    after_commit :brandpatch_record_availability_destroyed, on: :destroy
   end
 
   private
@@ -29,5 +33,17 @@ module Custom::Concerns::AccountUser
     return if unknown.empty?
 
     errors.add(:brandpatch_voice_languages, "contiene idioma(s) no soportado(s): #{unknown.join(', ')}")
+  end
+
+  def brandpatch_record_availability_created
+    Custom::AgentAvailability::Tracker.account_user_created(self)
+  end
+
+  def brandpatch_record_availability_changed
+    Custom::AgentAvailability::Tracker.availability_changed(self)
+  end
+
+  def brandpatch_record_availability_destroyed
+    Custom::AgentAvailability::Tracker.account_user_destroyed(self)
   end
 end
