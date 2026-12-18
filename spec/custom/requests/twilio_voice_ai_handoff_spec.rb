@@ -140,10 +140,21 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   end
 
   it 'limits the empty queue when the last available agent goes offline during reservation' do
-    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return({ agent.id.to_s => 'online' }, {})
+    freeze_time
+    # Other observers can also read presence. Change it at the routing
+    # boundary, after the preflight has already decided to skip the prompt.
+    roster = { agent.id.to_s => 'online' }
+    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id) { roster.dup }
+    allow(Custom::Voice::InboundCallBuilder).to receive(:continue_routing!).and_wrap_original do |route, source|
+      roster.clear
+      route.call(source)
+    end
+
     post connect, params: payload
+    expect(response.body).to include('<Conference')
     expect(turns).to be_empty
-    expect(call.reload.remaining_queue_seconds).to be_between(44, 45)
+    expect(call.reload.meta['queued_at']).to eq(Time.current.to_i)
+    expect(call.remaining_queue_seconds).to eq(45)
   end
 
   [0, 'invalid', 1, 9_999_999_999].each do |invalid_stamp|
