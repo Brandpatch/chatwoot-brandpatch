@@ -703,6 +703,12 @@ const menuItems = computed(() => {
           to: accountScopedRoute('conversation_reports'),
         },
         ...reportRoutes.value,
+        {
+          name: 'Reports Availability',
+          label: t('SIDEBAR.REPORTS_AVAILABILITY'),
+          to: accountScopedRoute('agent_availability_report'),
+          activeOn: ['agent_availability_report_detail'],
+        },
         ...(hasVoiceChannel.value
           ? [
               {

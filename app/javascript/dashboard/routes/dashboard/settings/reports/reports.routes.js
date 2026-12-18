@@ -24,6 +24,7 @@ import BotReports from './BotReports.vue';
 import LiveReports from './LiveReports.vue';
 import SLAReports from './SLAReports.vue';
 import VoiceChannelsReport from './VoiceChannelsReport.vue';
+import AgentAvailabilityReport from './AgentAvailabilityReport.vue';
 
 const meta = {
   featureFlag: FEATURE_FLAGS.REPORTS,
@@ -140,6 +141,24 @@ export default {
           name: 'sla_reports',
           meta,
           component: SLAReports,
+        },
+        {
+          path: 'availability',
+          name: 'agent_availability_report',
+          meta: {
+            featureFlag: FEATURE_FLAGS.AGENT_AVAILABILITY_BRANDPATCH,
+            permissions: ['administrator', 'report_manage'],
+          },
+          component: AgentAvailabilityReport,
+        },
+        {
+          path: 'availability/:agentId',
+          name: 'agent_availability_report_detail',
+          meta: {
+            featureFlag: FEATURE_FLAGS.AGENT_AVAILABILITY_BRANDPATCH,
+            permissions: ['administrator', 'report_manage'],
+          },
+          component: AgentAvailabilityReport,
         },
         {
           path: 'voice',
