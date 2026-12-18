@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - develop
-      - feature/com-1990-availability-frontend-shell
 
 jobs:
   build-and-push:
