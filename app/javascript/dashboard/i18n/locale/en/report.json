@@ -743,6 +743,44 @@
       "VIEW_DETAILS": "View Details"
     }
   },
+  "AGENT_AVAILABILITY_REPORT": {
+    "HEADER": "Availability",
+    "DESCRIPTION": "Daily timeline of agent availability.",
+    "LOADING": "Loading availability...",
+    "ERROR": "Could not load availability. Please try again.",
+    "RETRY": "Retry",
+    "EMPTY_TITLE": "No agents to show",
+    "EMPTY_DESCRIPTION": "There are no agents in this account for the selected day.",
+    "EMPTY_AGENT_TITLE": "Agent not available",
+    "EMPTY_AGENT_DESCRIPTION": "We could not find this agent in the selected day.",
+    "PREVIOUS_DAY": "Previous day",
+    "NEXT_DAY": "Next day",
+    "TODAY": "Today",
+    "SELECT_DAY": "Select day",
+    "TEAM_TIMELINE": "Team timeline",
+    "TIMELINE_ARIA_LABEL": "Availability timeline from 00:00 to 24:00",
+    "CURRENT_TIME": "Now",
+    "TOOLTIP": "{state}: {start} – {end} ({duration})",
+    "STATES": {
+      "AVAILABLE": "Available",
+      "BUSY": "Busy",
+      "OFFLINE": "Offline",
+      "UNKNOWN": "No data"
+    },
+    "DETAIL": {
+      "BACK": "Back to Availability",
+      "TIMELINE": "Timeline",
+      "TOTALS": "Totals",
+      "SPANS": "Periods",
+      "NO_SPANS": "No periods for this day.",
+      "TABLE": {
+        "STATE": "State",
+        "START": "Start",
+        "END": "End",
+        "DURATION": "Duration"
+      }
+    }
+  },
   "SUMMARY_REPORTS": {
     "INBOX": "Inbox",
     "AGENT": "Agent",

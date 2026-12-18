@@ -307,3 +307,9 @@
   display_name: AI voice for requested callbacks on selected inboxes (Brandpatch)
   enabled: false
   column: feature_flags_ext_1
+# [brandpatch] Agent availability timeline (COM-1985). Spans are recorded for
+# every account regardless of this flag; it only gates the API, routes and menu.
+- name: agent_availability_brandpatch
+  display_name: Agent Availability Timeline (Brandpatch)
+  enabled: false
+  column: feature_flags_ext_1
