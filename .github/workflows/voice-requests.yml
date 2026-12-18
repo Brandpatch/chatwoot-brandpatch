@@ -13,7 +13,8 @@ permissions:
   contents: read
 jobs:
   request-specs:
-    runs-on: ubuntu-latest
+    # Ruby 3.4.4 from .ruby-version has no prebuilt package on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       RAILS_ENV: test
