@@ -139,6 +139,24 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
     expect(turns).to be_empty
   end
 
+  it 'limits the empty queue when the last available agent goes offline during reservation' do
+    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return({ agent.id.to_s => 'online' }, {})
+    post connect, params: payload
+    expect(turns).to be_empty
+    expect(call.reload.remaining_queue_seconds).to be_between(44, 45)
+  end
+
+  [0, 'invalid', 1, 9_999_999_999].each do |invalid_stamp|
+    it "rejects missing or out-of-window conference evidence (#{invalid_stamp})" do
+      post connect, params: payload
+      call.reload.update!(accepted_by_agent_id: agent.id, accepted_broadcast_at: invalid_stamp, started_at: Time.current)
+      Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+      Custom::Voice::AiDropReturnJob.perform_now(call.id)
+      expect(call.reload.meta.dig('ai', 'handoff_outcome')).to eq('unconfirmed')
+      expect(call).not_to be_answered
+    end
+  end
+
   it 'keeps the dashboard click for audit without counting it as a connected call' do
     post connect, params: payload
     call.reload.update!(accepted_by_agent_id: agent.id)

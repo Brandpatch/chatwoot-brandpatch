@@ -558,7 +558,9 @@ ninguno, la llamada se desasigna y queda en cola hasta `max_wait_seconds`
 En una transferencia de la IA, si el timbre automático está en pausa o no
 hay nadie disponible, el cliente puede marcar uno para esperar hasta 45
 segundos o el máximo de la bandeja si es menor. El plazo empieza al entrar
-en cola, después de la elección. La pausa sigue vigente y el equipo conserva
+en cola, después de la elección. Si el último agente deja de estar disponible
+al reservar o tras un timbre sin respuesta, rige el mismo límite desde la
+entrada en cola. La pausa sigue vigente y el equipo conserva
 la posibilidad de atender manualmente. Las llamadas que ya se conectaron
 quedan fuera de este límite.
 
