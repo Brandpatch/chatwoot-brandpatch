@@ -21,10 +21,15 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   let(:choice) { "/twilio/voice/custom/ai_wait/#{channel.voice_webhook_key}" }
 
   before do
+    # Queue entry and pickup are integer seconds. Only explicit travel
+    # should advance them, even if a request crosses a wall-clock second.
+    freeze_time
     create(:inbox_member, inbox: channel.inbox, user: agent)
     allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return(agent.id.to_s => 'online')
     allow_any_instance_of(Twilio::Security::RequestValidator).to receive(:validate).and_return(true) # rubocop:disable RSpec/AnyInstance
   end
+
+  after { travel_back }
 
   it 'offers a wait once and records a private follow-up even if the dialer is off' do
     account.brandpatch_pause_inbound_calls!
@@ -91,5 +96,118 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
 
     expect(call.reload.display_kind).to eq('missed')
     expect(turns).to be_empty
+  end
+
+  it 'asks before waiting on an empty roster and retains a single private review on timeout' do
+    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return({})
+    post connect, params: payload
+
+    expect(response.body).to include('<Gather', 'no hay agentes disponibles', '45 segundos')
+    expect(response.body).not_to include('<Conference')
+    note = conversation.messages.find_by!(private: true)
+    travel 12.seconds
+    post choice, params: payload.merge(Digits: '1')
+    expect(call.reload.remaining_queue_seconds).to eq(45)
+    travel 30.seconds
+    expect { Custom::Voice::CallRingTimeoutJob.perform_now(call.id, nil) }
+      .to have_enqueued_job(Custom::Voice::CallRingTimeoutJob).with(call.id, nil).at(15.seconds.from_now)
+
+    allow_any_instance_of(Custom::Voice::Provider::Twilio::ConferenceService).to receive(:end_conference) # rubocop:disable RSpec/AnyInstance
+    travel 15.seconds
+    Custom::Voice::CallRingTimeoutJob.perform_now(call.id, nil)
+    2.times { Custom::Voice::AiDropReturnJob.perform_now(call.id) }
+    expect(call.reload.status).to eq('no_answer')
+    expect(call.meta['ai']).to include('handoff_wait_seconds' => 45, 'handoff_outcome' => 'unconfirmed', 'handoff_note_id' => note.id)
+    expect(conversation.messages.where(private: true).pluck(:id)).to eq([note.id])
+    expect(note.reload.content).to include('Review the AI summary')
+    expect(Custom::Call.outgoing.where(conversation_id: conversation.id)).to be_empty
+  end
+
+  it 'reviews a completed transfer even when callback eligibility is absent' do
+    expect { post connect, params: payload.merge(CallStatus: 'completed') }.to have_enqueued_job(Custom::Voice::AiDropReturnJob).with(call.id)
+    expect { 2.times { Custom::Voice::AiDropReturnJob.perform_now(call.id) } }.to change { conversation.messages.where(private: true).count }.by(1)
+    expect(call.reload.meta['ai']).to include('handoff_outcome' => 'unconfirmed')
+    expect(call.meta).not_to have_key('return_claimed_at')
+    expect(turns).to be_empty
+  end
+
+  it 'respects a shorter inbox limit after the paused caller chooses to wait' do
+    account.brandpatch_pause_inbound_calls!
+    channel.update!(max_wait_seconds: 12)
+    post connect, params: payload
+    expect(response.body).to include('pausa', '12 segundos')
+    travel 18.seconds
+
+    expect { post choice, params: payload.merge(Digits: '1') }
+      .to have_enqueued_job(Custom::Voice::CallRingTimeoutJob).with(call.id, nil).at(12.seconds.from_now)
+    expect(call.reload.remaining_queue_seconds).to eq(12)
+    expect(turns).to be_empty
+  end
+
+  it 'limits the empty queue when the last available agent goes offline during reservation' do
+    # Other observers can also read presence. Change it at the routing
+    # boundary, after the preflight has already decided to skip the prompt.
+    roster = { agent.id.to_s => 'online' }
+    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id) { roster.dup }
+    allow(Custom::Voice::InboundCallBuilder).to receive(:continue_routing!).and_wrap_original do |route, source|
+      roster.clear
+      route.call(source)
+    end
+
+    post connect, params: payload
+    expect(response.body).to include('<Conference')
+    expect(turns).to be_empty
+    expect(call.reload.meta['queued_at']).to eq(Time.current.to_i)
+    expect(call.remaining_queue_seconds).to eq(45)
+  end
+
+  [0, 'invalid', 1, 9_999_999_999].each do |invalid_stamp|
+    it "rejects missing or out-of-window conference evidence (#{invalid_stamp})" do
+      post connect, params: payload
+      call.reload.update!(accepted_by_agent_id: agent.id, accepted_broadcast_at: invalid_stamp, started_at: Time.current)
+      Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+      Custom::Voice::AiDropReturnJob.perform_now(call.id)
+      expect(call.reload.meta.dig('ai', 'handoff_outcome')).to eq('unconfirmed')
+      expect(call).not_to be_answered
+    end
+  end
+
+  it 'keeps the dashboard click for audit without counting it as a connected call' do
+    post connect, params: payload
+    call.reload.update!(accepted_by_agent_id: agent.id)
+    Custom::Voice::RingAttemptTracker.record_answer!(call, agent.id)
+    Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+    Custom::Voice::AiDropReturnJob.perform_now(call.id)
+
+    expect(call.reload.accepted_by_agent_id).to eq(agent.id)
+    expect(call).not_to be_answered
+    expect(call.display_kind).to eq('missed')
+    expect(Custom::Call.unanswered).to include(call)
+    expect(Custom::Voice::CallsCsvRows.new(Custom::Call.where(id: call.id), batch_size: 10).first.kind).to eq('missed')
+  end
+
+  it 'leaves an ordinary live call untouched and credits a late human join' do
+    post connect, params: payload
+    travel 16.seconds
+    call.reload.update!(accepted_by_agent_id: agent.id, accepted_broadcast_at: Time.current.to_i, started_at: Time.current, status: 'in_progress')
+    travel 50.seconds
+    Custom::Voice::CallRingTimeoutJob.perform_now(call.id, agent.id)
+    expect(call.reload).to be_in_progress
+    Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+    expect { Custom::Voice::AiDropReturnJob.perform_now(call.id) }.not_to change { conversation.messages.where(private: true).count }
+    expect(call.reload.meta['ai']).to include('handoff_outcome' => 'connected', 'handoff_wait_seconds' => 16)
+    expect(call).to be_answered
+  end
+
+  it 'processes a late report and retried jobs as one summary and one review' do
+    call.merge_ai!(resultado: nil)
+    post connect, params: payload.merge(CallStatus: 'completed')
+    report = { 'resultado' => 'traspasada', 'motivo' => 'hablar_con_una_persona', 'resumen' => 'Requested help' }
+    expect do
+      2.times { Custom::Voice::AiReportJob.perform_now(call.id, report) }
+      2.times { Custom::Voice::AiDropReturnJob.perform_now(call.id) }
+    end.to change { conversation.messages.where(private: true).count }.by(2)
+    expect(call.reload.meta['ai']).to include('status' => 'transferred', 'handoff_outcome' => 'unconfirmed')
+    expect(conversation.messages.outgoing.where(private: false)).to be_empty
   end
 end

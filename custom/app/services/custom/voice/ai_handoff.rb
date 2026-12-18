@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
-# While automatic ringing is paused the team can still answer manually. Let
-# callers opt in to that wait. Until then keep the call deferred and with the
+# While automatic ringing is paused or nobody is free, the team can still
+# answer manually. Until a caller chooses to wait, keep the call with the
 # AI so neither the queue nor a manual pickup can claim an empty conference.
 class Custom::Voice::AiHandoff
+  SHORT_WAIT_SECONDS = 45
+
   def initialize(call)
     @call = call
   end
@@ -15,7 +17,8 @@ class Custom::Voice::AiHandoff
       next close_unattended! if completed && offered?
       next finish_ai! if completed
       next :prompt if offered?
-      next offer_wait! if call.account.brandpatch_inbound_calls_paused?
+      reason = Custom::Voice::CallRouter.new(inbox: call.inbox, language: call.language).handoff_wait_reason
+      next offer_wait!(reason) if reason
 
       route!
     end
@@ -67,10 +70,14 @@ class Custom::Voice::AiHandoff
     :reconciled
   end
 
-  def offer_wait!
-    call.merge_ai!(pause_offered_at: Time.current.iso8601)
-    note = I18n.t('conversations.voice.ai_pause', locale: call.account.locale, default: I18n.t('conversations.voice.ai_pause', locale: :en))
-    ::Messages::MessageBuilder.new(nil, call.conversation, { content: note, private: true }).perform
+  def offer_wait!(reason)
+    key = reason == 'paused' ? 'conversations.voice.ai_pause' : 'conversations.voice.ai_busy'
+    note = I18n.t(key, locale: call.account.locale, default: I18n.t(key, locale: :en))
+    message = ::Messages::MessageBuilder.new(nil, call.conversation, { content: note, private: true }).perform
+    # Keep the existing consent boundary for either kind of wait. No keypad
+    # response to this prompt can authorize an outbound call.
+    call.merge_ai!(pause_offered_at: Time.current.iso8601, wait_reason: reason, wait_note_id: message.id,
+                   wait_limit_seconds: [SHORT_WAIT_SECONDS, call.inbox.channel.max_wait_seconds].min)
     Custom::Voice::AiWaitTimeoutJob.set(wait: 35.seconds).perform_later(call.id)
     :prompt
   end

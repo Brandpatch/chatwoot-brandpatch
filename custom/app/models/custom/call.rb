@@ -96,7 +96,10 @@ module Custom
     # finalize_call! stamps accepted_by_agent_id when an agent declines, so that
     # column by itself credits a rejection as an answer. The reports and the
     # call list share this definition so their figures agree.
-    ANSWERED_SQL = "calls.accepted_by_agent_id IS NOT NULL AND calls.status <> 'rejected'"
+    # Keep the click actor for audit, but don't credit a reviewed transfer
+    # that never recorded an agent joining the caller.
+    NO_MISSED_HANDOFF_SQL = "(calls.meta #>> '{ai,handoff_outcome}') IS DISTINCT FROM 'unconfirmed'"
+    ANSWERED_SQL = "calls.accepted_by_agent_id IS NOT NULL AND calls.status <> 'rejected' AND #{NO_MISSED_HANDOFF_SQL}".freeze
 
     scope :answered,                 -> { where(ANSWERED_SQL) }
     scope :unanswered,               -> { where.not(ANSWERED_SQL) }
@@ -216,6 +219,14 @@ module Custom
     # and the call list read this to tell "resolved" from "caller hung up".
     def ai_resultado = meta.dig('ai', 'resultado')
 
+    # Only callers who opted into a short wait receive a shorter deadline.
+    # The clock starts when an agent can take the call, after the IVR.
+    def remaining_queue_seconds
+      limit = meta.dig('ai', 'wait_limit_seconds') || inbox.channel.max_wait_seconds
+      since = (meta['queued_at'] || initiated_at || created_at).to_i
+      limit - (Time.current.to_i - since)
+    end
+
     # Written under the row lock so the keys of the AI never overwrite each
     # other: the return from the AI and its report come from different requests.
     #
@@ -258,7 +269,7 @@ module Custom
     # The row-level twin of ANSWERED_SQL, for a record already in memory. Kept
     # next to it on purpose: a scope filters with the SQL and anything holding
     # a call asks this, so the two have to say the same thing.
-    def answered? = accepted_by_agent_id.present? && status != 'rejected'
+    def answered? = accepted_by_agent_id.present? && status != 'rejected' && meta&.dig('ai', 'handoff_outcome') != 'unconfirmed'
 
     # The one value of meta['ai']['resultado'] that is not a resolution: the
     # caller hung up while the AI still had the call, before it transferred or
@@ -305,7 +316,7 @@ module Custom
     # Outbound never reaches the missed branch: it always carries the agent who
     # dialled it.
     def display_kind
-      self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: accepted_by_agent_id,
+      self.class.kind_for(status: status, direction: direction, accepted_by_agent_id: answered? ? accepted_by_agent_id : nil,
                            ai_status: ai_status, ai_resultado: ai_resultado)
     end
 

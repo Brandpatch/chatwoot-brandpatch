@@ -368,7 +368,8 @@ en:
       language_menu_hangup_note: 'The customer hung up during the language menu before being answered. Call them back.'
       ai_pause: 'Automatic ringing was paused when the AI requested help. Check for a later pickup and review the call summary. If still unresolved, follow up in this conversation. This note does not authorize a call.'
       ai_drop_return: 'The caller requested one callback if disconnected. Review the AI summary before continuing. Verify identity before discussing the account.'
-      ai_unstaffed: 'The transfer ended without a recorded ring or agent pickup. Review the AI summary and follow up in this conversation. This note does not authorize a call.'
+      ai_busy: 'No teammate was free when the caller requested help. The caller can choose a short wait. Check for a pickup before following up.'
+      ai_missed_handoff: 'A human connection was not confirmed before this transfer ended. Review the AI summary and later contacts. If still unresolved, follow up in this conversation and record the outcome. This note does not authorize a call.'
       ai_return_unavailable: 'The caller requested one callback if disconnected. No agent was reserved. Check for later contact and verify permission before following up.'
       ai_report:
         title: 'The AI answered this call. Result: %{result}.'

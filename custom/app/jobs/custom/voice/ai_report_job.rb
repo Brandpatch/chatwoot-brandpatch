@@ -16,10 +16,13 @@ module Custom
 
       def perform(call_id, report)
         call = Custom::Call.find(call_id)
-        call.merge_ai!(ai_attributes(call, report))
+        call.with_lock do
+          attributes = ai_attributes(call, report)
+          attributes['report_note_id'] = add_note!(call, report).id unless call.meta.dig('ai', 'report_note_id')
+          call.merge_ai!(attributes)
+        end
         Custom::Voice::AiDropReturnJob.schedule(call)
         call.update!(transcript: transcript_text(call, report['transcripcion'])) if report['transcripcion'].present?
-        add_note!(call, report)
         Custom::Voice::AiRecordingJob.perform_later(call.id, report['recordingSid']) if report['recordingSid'].present?
         # The report can land after ai_return already closed the call, with the
         # 'resuelta'/'colgo_cliente' distinction the list and the bubble show as

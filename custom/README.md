@@ -555,6 +555,23 @@ excluyendo a los que ya sonaron (`meta['rang_agent_ids']`). Si no queda
 ninguno, la llamada se desasigna y queda en cola hasta `max_wait_seconds`
 (300 s por defecto), donde cualquier agente puede tomarla.
 
+En una transferencia de la IA, si el timbre automático está en pausa o no
+hay nadie disponible, el cliente puede marcar uno para esperar hasta 45
+segundos o el máximo de la bandeja si es menor. El plazo empieza al entrar
+en cola, después de la elección. Si el último agente deja de estar disponible
+al reservar o tras un timbre sin respuesta, rige el mismo límite desde la
+entrada en cola. La pausa sigue vigente y el equipo conserva
+la posibilidad de atender manualmente. Las llamadas que ya se conectaron
+quedan fuera de este límite.
+
+El trabajo de revisión comprueba la conexión 35 segundos después del cierre.
+En `meta.ai`, `handoff_outcome` distingue `connected` de `unconfirmed` y
+`handoff_wait_seconds` mide el tiempo desde la entrada en cola hasta la
+conexión o el fin de la espera. Una pulsación en el panel por sí sola no
+confirma que el agente llegó a la conferencia. Si falta la confirmación,
+el equipo recibe una nota privada única para revisar el caso y los contactos
+posteriores. La nota no autoriza una devolución de llamada.
+
 Declinar desde el widget hace lo mismo que un timeout —pasa al siguiente— pero
 cierra el turno propio como `rejected`, que sí cuenta contra ese agente.
 
