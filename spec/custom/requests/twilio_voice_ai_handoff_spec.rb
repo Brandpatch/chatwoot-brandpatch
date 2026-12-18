@@ -21,10 +21,15 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   let(:choice) { "/twilio/voice/custom/ai_wait/#{channel.voice_webhook_key}" }
 
   before do
+    # Queue entry and pickup are integer seconds. Only explicit travel
+    # should advance them, even if a request crosses a wall-clock second.
+    freeze_time
     create(:inbox_member, inbox: channel.inbox, user: agent)
     allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return(agent.id.to_s => 'online')
     allow_any_instance_of(Twilio::Security::RequestValidator).to receive(:validate).and_return(true) # rubocop:disable RSpec/AnyInstance
   end
+
+  after { travel_back }
 
   it 'offers a wait once and records a private follow-up even if the dialer is off' do
     account.brandpatch_pause_inbound_calls!
@@ -140,7 +145,6 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   end
 
   it 'limits the empty queue when the last available agent goes offline during reservation' do
-    freeze_time
     # Other observers can also read presence. Change it at the routing
     # boundary, after the preflight has already decided to skip the prompt.
     roster = { agent.id.to_s => 'online' }
