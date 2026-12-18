@@ -50,6 +50,16 @@ instancias EC2, el despliegue, los avisos y el estado de los respaldos— ver
   - [Comandos útiles (SSH)](#comandos-útiles-ssh-2)
 - [Agentes en línea en la barra lateral](#agentes-en-línea-en-la-barra-lateral)
   - [Mapa de archivos (frontend)](#mapa-de-archivos-frontend-3)
+- [Timeline de disponibilidad de agentes](#timeline-de-disponibilidad-de-agentes)
+  - [Definición de estados](#definición-de-estados)
+  - [Feature flag](#feature-flag-3)
+  - [Tabla y modelo](#tabla-y-modelo)
+  - [Tracker y señales](#tracker-y-señales)
+  - [Barrido de desconexión (cron)](#barrido-de-desconexión-cron)
+  - [API del timeline](#api-del-timeline)
+  - [Mapa de archivos (backend)](#mapa-de-archivos-backend-3)
+  - [Mapa de archivos (frontend)](#mapa-de-archivos-frontend-4)
+  - [Verificación rápida en dev](#verificación-rápida-en-dev)
 
 ## Por qué existe esta carpeta
 
@@ -1233,3 +1243,263 @@ solo el contador, con los nombres en el `title`.
 | `app/javascript/dashboard/components-next/sidebar/specs/SidebarOnlineAgents.spec.js` | Spec de vitest (orden, filtro, contador, colapsado, plegado) |
 | `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Core: import + montaje antes del menú de perfil (marcado `[brandpatch]`) |
 | `app/javascript/dashboard/i18n/locale/{en,es}/general.json` | Claves `ONLINE_AGENTS_PANEL.TITLE` / `EMPTY` |
+
+## Timeline de disponibilidad de agentes
+
+Timeline de disponibilidad por agente y cuenta en **Informes → Disponibilidad**
+(COM-1985). Guarda tramos de estado por agente (`agent_availability_spans`) y los
+muestra por día en dos vistas: timeline del equipo (una fila por agente, barra
+de 00 a 24 h, totales y tooltip por tramo) y detalle por agente (timeline grande,
+tarjetas de totales y tabla de tramos). El registro corre para todas las cuentas
+desde el deploy; el feature flag solo controla la API, las rutas y el menú.
+El flag queda apagado por defecto.
+
+### Definición de estados
+
+| Estado | Cuándo aplica |
+|---|---|
+| `available` | Hay heartbeat real reciente del dashboard (dentro de `HEARTBEAT_GRACE = 45.seconds`) y la disponibilidad manual del `AccountUser` es `online`. |
+| `busy` | Hay heartbeat real reciente y la disponibilidad manual es `busy`. En v1 `busy` solo se marca manualmente: una llamada en curso no cambia el estado. |
+| `offline` | No hay heartbeat reciente (más de 45 s) o la disponibilidad manual es `offline`. |
+| `unknown` | No es un estado guardado: es un hueco del rango sin tramo registrado (por ejemplo, antes del deploy o antes del primer evento). `TimelineBuilder` lo rellena al construir la respuesta. |
+
+Para el gráfico se usa la presencia real: el heartbeat del dashboard manda y se
+ignora `auto_offline`; el estado manual define si conectado se ve `available`,
+`busy` u `offline`.
+
+### Feature flag
+
+`agent_availability_brandpatch` (`config/features.yml`, `column:
+feature_flags_ext_1`, `enabled: false`). Se activa/desactiva por cuenta desde
+Super Admin → Accounts → editar cuenta → "Agent Availability Timeline
+(Brandpatch)", o por consola:
+
+```ruby
+account = Account.find(ID)
+puts account.feature_enabled?('agent_availability_brandpatch')
+account.enable_features!('agent_availability_brandpatch')
+account.disable_features!('agent_availability_brandpatch')
+```
+
+El registro (`Tracker` + `SweepJob`) no depende del flag: corre para todas las
+cuentas desde que se aplica la migración. El flag solo controla el endpoint
+(`404` cuando está apagado), las rutas y el ítem "Disponibilidad" del sidebar
+(que además exige `administrator` o el permiso `report_manage`). En el frontend
+la constante es `AGENT_AVAILABILITY_BRANDPATCH` en `featureFlags.js` y no está
+en `PREMIUM_FEATURES`.
+
+### Tabla y modelo
+
+La tabla propia es `agent_availability_spans`:
+
+| Columna | Qué guarda |
+|---|---|
+| `account_id`, `user_id` | Dueño del tramo, con FK a `accounts` y `users` (obligatorias) |
+| `state` | `available`, `busy` u `offline` |
+| `started_at` | Inicio del tramo (obligatorio) |
+| `ended_at` | Fin del tramo; `NULL` significa que el tramo sigue abierto |
+| `created_at`, `updated_at` | Timestamps estándar |
+
+Índices:
+
+- `index_aas_one_open_per_agent`: único parcial por `(account_id, user_id)` con
+  `WHERE ended_at IS NULL` — garantiza **un solo tramo abierto por agente y
+  cuenta**; los tramos cerrados sí se repiten.
+- `index_aas_on_account_user_started_at`: `(account_id, user_id, started_at)`
+  para el detalle por agente.
+- `index_aas_on_account_started_at`: `(account_id, started_at)` para el timeline
+  de todo el equipo.
+
+La migración crea la tabla y, al aplicarse, siembra un tramo abierto `offline`
+por cada `AccountUser` existente en ese momento. No hay backfill de historial
+anterior al deploy: los días previos se ven como `unknown`.
+
+`Custom::AgentAvailabilitySpan` (`custom/app/models/custom/agent_availability_span.rb`)
+valida `state` contra `STATES = %w[available busy offline]`, `started_at` y que
+`ended_at >= started_at`; expone el scope `open` (`ended_at: nil`) y asocia
+`account`/`user` con `class_name: '::Account'` / `'::User'`.
+
+### Tracker y señales
+
+`Custom::AgentAvailability::Tracker` (`custom/app/services/custom/agent_availability/tracker.rb`)
+convierte las señales del dashboard en transiciones:
+
+- **Heartbeat:** `Tracker.heartbeat(account_id:, user_id:)` se llama desde
+  `Custom::RoomChannel#subscribed` y `#update_presence` (solo para conexiones
+  de tipo `User`; se ignoran contactos). El estado efectivo sale de
+  `AccountUser.availability` y el latido en sí ya prueba conexión, así que no
+  vuelve a consultar la presencia. El heartbeat se lee del zset de Redis
+  `OnlineStatusTracker.presence_key(account_id, 'User')`; `last_heartbeat_at` y
+  `connected?` usan la gracia de 45 s (`HEARTBEAT_GRACE`).
+- **Cambio manual:** `Tracker.availability_changed(account_user)` se dispara
+  desde un `after_commit on: :update` de `Custom::Concerns::AccountUser` cuando
+  cambia `availability`. Si el agente está conectado (heartbeat dentro de la
+  gracia), pasa al estado manual mapeado (`online` → `available`, `busy` →
+  `busy`, `offline` → `offline`); si no, queda `offline`.
+- **Alta/baja de miembro:** `account_user_created` abre un tramo `offline` y
+  `account_user_destroyed` cierra el tramo abierto. Los hooks viven en
+  `Custom::Concerns::AccountUser`; sus métodos privados llevan prefijo
+  `brandpatch_` por la regla #3 de `custom/CLAUDE.md`.
+- **Transición idempotente:** `Tracker.transition` toma un lock de Redis por
+  agente (`brandpatch:agent_availability:<account_id>:<user_id>` con
+  `Redis::LockManager`, timeout 5 s). Si el tramo abierto ya tiene el estado
+  pedido, no escribe nada; si cambia, en una transacción cierra el abierto en
+  `at` y crea uno nuevo abierto con el estado destino. Un heartbeat repetido con
+  el mismo estado no genera filas ni cortes.
+
+`RoomChannel` no tiene `prepend_mod_with`, así que
+`custom/config/initializers/04_agent_availability_patches.rb` lo prependea bajo
+`to_prepare` con `Custom::RoomChannel`. Los errores del tracker en el heartbeat
+se loguean con `[BrandPatch][AgentAvailability]` y no se propagan a ActionCable.
+
+### Barrido de desconexión (cron)
+
+`Custom::AgentAvailability::SweepJob` corre cada minuto desde
+`config/schedule.yml`:
+
+```yaml
+agent_availability_sweep_job:
+  cron: '*/1 * * * *'
+  class: 'Custom::AgentAvailability::SweepJob'
+  queue: scheduled_jobs
+```
+
+Recorre solo los tramos abiertos en `available` o `busy` (los `offline` no se
+tocan). Para cada uno lee el último heartbeat del zset:
+
+- Si hay heartbeat dentro de la gracia de 45 s, deja el tramo como está.
+- Si el último heartbeat existe pero ya venció, cierra el tramo exactamente en
+  `last_heartbeat + 45 s` y abre `offline` en ese mismo instante.
+- Si Redis no tiene score para el agente, cierra el tramo en el instante del
+  barrido (`now`) y abre `offline` ahí mismo.
+
+La transición la hace `Tracker.transition`, así que también es idempotente y
+respeta el índice de un solo tramo abierto por agente.
+
+### API del timeline
+
+Endpoint: `GET /custom/api/v1/accounts/:account_id/agent_availability`
+(`Custom::Api::V1::Accounts::AgentAvailabilityController#show`, ruta
+`resource :agent_availability, only: [:show]` dentro de `namespace :custom` en
+`config/routes.rb`).
+
+- Flag apagado → `404` (`ensure_agent_availability_enabled` antes de
+  autorizar).
+- Autorización: `authorize :report, :view?` (administradores y roles con
+  `report_manage`). Sin permiso responde `401`, la convención de Pundit /
+  `RequestExceptionHandler` de Chatwoot.
+- Parámetros:
+  - `since` y `until`: timestamps Unix en segundos, obligatorios, solo dígitos
+    positivos y `until >= since`; si faltan o son inválidos responde `422`.
+  - `utc_offset`: opcional, minutos al este de UTC (`-new
+    Date().getTimezoneOffset()` en el dashboard), se limita a ±840 y se devuelve
+    en la respuesta.
+  - `agent_id`: opcional; filtra a un agente de la cuenta actual. Si no existe
+    o pertenece a otra cuenta responde `404`.
+- Respuesta:
+
+```json
+{
+  "since": 1797566400,
+  "until": 1797608214,
+  "utc_offset": -240,
+  "agents": [
+    {
+      "id": 1,
+      "name": "Nombre Apellido",
+      "email": "agente@ejemplo.com",
+      "avatar_url": "https://...",
+      "spans": [
+        {
+          "state": "available",
+          "started_at": 1797566400,
+          "ended_at": 1797608214,
+          "duration_seconds": 41814
+        }
+      ],
+      "totals": { "available": 41814, "busy": 0, "offline": 0, "unknown": 0 }
+    }
+  ]
+}
+```
+
+`Custom::AgentAvailability::TimelineBuilder` arma la respuesta: calcula el
+horizonte como `min(to, Time.current)` (y `from` si el horizonte queda antes),
+de modo que el día actual se corta en la hora actual y un día pasado devuelve
+el rango completo; consulta los tramos que se solapan con `[from, to]`, los
+recorta a segundos del rango, rellena los huecos con `unknown` y suma
+`duration_seconds` en `totals` (`available`, `busy`, `offline`, `unknown`).
+Incluye todos los `account_users` de la cuenta ordenados por nombre de usuario,
+aunque no tengan tramos (se verán como `unknown`/`offline` según corresponda).
+
+El frontend pide el día local completo: `since` = inicio del día local y
+`until` = inicio del día siguiente local, ambos calculados con
+`getUnixStartOfDay` (date-fns) y enviando `utc_offset`; la barra de 00 a 24 h y
+el marcador de hora actual usan esos límites del día, no el `until` recortado
+que devuelve la API para hoy. El día seleccionado se guarda en la URL como
+`?date=YYYY-MM-DD` y se conserva al ir al detalle y volver.
+
+### Mapa de archivos (backend)
+
+| Archivo | Qué hace |
+|---|---|
+| `db/migrate/20261217190000_create_agent_availability_spans.rb` | Crea `agent_availability_spans`, índices (incluido el único parcial de tramo abierto) y siembra un `offline` abierto por `AccountUser` existente |
+| `custom/app/models/custom/agent_availability_span.rb` | Modelo `Custom::AgentAvailabilitySpan`: validaciones, `STATES`, scope `open`, asociaciones |
+| `custom/app/services/custom/agent_availability/tracker.rb` | `Tracker`: heartbeat, cambio manual, alta/baja, transición idempotente con lock Redis, gracia de 45 s |
+| `custom/app/services/custom/agent_availability/timeline_builder.rb` | `TimelineBuilder`: recorte, huecos `unknown`, totales, horizonte `now` y armado del JSON |
+| `custom/app/jobs/custom/agent_availability/sweep_job.rb` | `SweepJob`: barrido por minuto de tramos `available`/`busy` vencidos |
+| `custom/app/channels/custom/room_channel.rb` | Prepend de `RoomChannel`: engancha el heartbeat en `subscribed` y `update_presence` |
+| `custom/config/initializers/04_agent_availability_patches.rb` | `RoomChannel.prepend(Custom::RoomChannel)` bajo `to_prepare` |
+| `custom/app/models/custom/concerns/account_user.rb` | Hooks `after_commit` de alta, cambio de `availability` y baja de `AccountUser` |
+| `custom/app/controllers/custom/api/v1/accounts/agent_availability_controller.rb` | Endpoint `show`, validación de rango/UTC, flag y autorización de reportes |
+| `config/features.yml` | Flag `agent_availability_brandpatch` en `feature_flags_ext_1` (`enabled: false`) |
+| `config/routes.rb` | `resource :agent_availability, only: [:show]` en `namespace :custom` |
+| `config/schedule.yml` | Cron `agent_availability_sweep_job` cada minuto (`scheduled_jobs`) |
+
+### Mapa de archivos (frontend)
+
+| Archivo | Qué hace |
+|---|---|
+| `app/javascript/dashboard/featureFlags.js` | Constante `AGENT_AVAILABILITY_BRANDPATCH` (`agent_availability_brandpatch`) |
+| `app/javascript/dashboard/api/agentAvailability.js` | Cliente `AgentAvailabilityAPI` sobre `/custom/api/v1/accounts/:id/agent_availability` |
+| `app/javascript/dashboard/stores/agentAvailability.js` | Store Pinia `agentAvailability` (`fetchTimeline`, `resetTimeline`, token contra respuestas viejas, `utc_offset` automático y `agent_id` opcional) |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/reports.routes.js` | Rutas `reports/availability` (`agent_availability_report`) y `reports/availability/:agentId` (`agent_availability_report_detail`) con `meta.featureFlag` y permisos |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/AgentAvailabilityReport.vue` | Página: cabecera, selector de día, anterior/siguiente/hoy, estados de carga/error/vacío, `?date=`, cambio equipo/detalle y refresco del marcador de ahora |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/components/availability/AvailabilityTeamTimeline.vue` | Vista de equipo: fila por agente, avatar, totales por estado, barra y click al detalle |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/components/availability/AvailabilityTimelineBar.vue` | Barra 00–24 h en SVG (sin estilos inline), colores por estado, tooltip y marcador de hora actual |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/components/availability/AgentAvailabilityDetail.vue` | Detalle: volver preservando día, agente, timeline grande, tarjetas de totales y tabla de tramos |
+| `app/javascript/dashboard/routes/dashboard/settings/reports/helpers/availabilityHelper.js` | Constantes de estados/colores y formateo de duración/horas |
+| `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Ítem "Disponibilidad" en Reportes; visibilidad resuelta por el `meta` de la ruta |
+| `app/javascript/dashboard/i18n/locale/{en,es}/report.json` | Textos `AGENT_AVAILABILITY_REPORT.*` |
+| `app/javascript/dashboard/i18n/locale/{en,es}/settings.json` | `SIDEBAR.REPORTS_AVAILABILITY` |
+
+### Verificación rápida en dev
+
+```ruby
+account = Account.find(ID)
+puts account.feature_enabled?('agent_availability_brandpatch')
+account.enable_features!('agent_availability_brandpatch')
+account.disable_features!('agent_availability_brandpatch')
+```
+
+```ruby
+# Tramo abierto y cantidad de tramos de la cuenta
+puts Custom::AgentAvailabilitySpan.where(account_id: ID).count
+Custom::AgentAvailabilitySpan.where(account_id: ID, ended_at: nil).each do |s|
+  puts "abierto user=#{s.user_id} state=#{s.state} desde=#{s.started_at}"
+end
+
+# Estado del cron en Sidekiq
+job = Sidekiq::Cron::Job.all.find { |j| j.name == 'agent_availability_sweep_job' }
+puts job ? [job.cron, job.klass, job.status].join(' | ') : 'cron no encontrado'
+```
+
+Probar en dev: activar el flag en una cuenta, entrar a **Informes →
+Disponibilidad** y verificar que el agente conectado figura `available`, que al
+marcarse `busy` pasa a `busy`, que al cerrar el dashboard y pasar la gracia de
+45 s el `SweepJob` cierra el tramo en `último heartbeat + 45 s` y abre
+`offline`, y que dos pestañas del mismo agente no generan tramos duplicados.
+El día actual debe terminar en la hora actual con el marcador vertical; un día
+pasado debe mostrar el rango completo y los huecos como `unknown`. Con el flag
+apagado el ítem no aparece y el endpoint responde `404`. Conviene repetir la
+prueba en una segunda cuenta para confirmar el aislamiento por cuenta.
