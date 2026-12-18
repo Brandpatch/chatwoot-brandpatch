@@ -21,7 +21,8 @@ module Custom
                        :duration_seconds, :inbox_name, :conversation_id, :language, :missed_reason,
                        :ai_handled, :ai_resultado, :ai_motivo, :ai_seconds)
 
-      CALL_COLUMNS = [:id, :created_at, :status, :direction, :duration_seconds, :accepted_by_agent_id,
+      ANSWERING_AGENT = Arel.sql("CASE WHEN #{Custom::Call::NO_MISSED_HANDOFF_SQL} THEN calls.accepted_by_agent_id END")
+      CALL_COLUMNS = [:id, :created_at, :status, :direction, :duration_seconds, ANSWERING_AGENT,
                       :inbox_id, :conversation_id, :contact_id, Arel.sql("calls.meta->>'language'"),
                       Arel.sql("calls.meta->>'caller_id'"), Arel.sql("calls.meta->>'routing_deferred'"),
                       Arel.sql("calls.meta->'ai'->>'status'"), Arel.sql("calls.meta->'ai'->>'resultado'"),
@@ -68,7 +69,7 @@ module Custom
           # An outbound call keeps the number the customer saw, as Call#from_number does.
           Row.new(created_at, kind, direction, incoming ? contact_phone : (caller_id.presence || inbox_phone), incoming ? inbox_phone : contact_phone,
                   contact_name, agent_name_for(kind, agent_id, missed_turns), duration, inbox_name, conversations[conversation_id],
-                  language, kind == 'missed' ? missed_reason_for(missed_turns, routing_deferred == 'true') : nil,
+                  language, kind == 'missed' ? missed_reason_for(missed_turns, routing_deferred == 'true' && ai_status.blank?) : nil,
                   ai_status.present?, ai_resultado, ai_status == 'transferred' ? ai_motivo : nil, ai_seconds&.to_f)
         end
       end

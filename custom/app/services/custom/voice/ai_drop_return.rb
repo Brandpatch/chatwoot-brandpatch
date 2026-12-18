@@ -147,10 +147,6 @@ class Custom::Voice::AiDropReturn
   def perform
     return unless claim!
 
-    if ai['return_review'] == 'note' || ambiguous_transfer?
-      private_note(:ai_unstaffed) unless Custom::CallRingAttempt.exists?(account_id: source.account_id, call_id: source.id)
-      return
-    end
     return unless provider_closed?
     return Custom::Voice::AiVoiceCallback.new(source).dial! if ai['return_review'] == 'ai_requested'
 
@@ -169,7 +165,7 @@ class Custom::Voice::AiDropReturn
       end
     end
   rescue Custom::Voice::CallRouter::DialerUnavailable
-    private_note(:ai_return_unavailable)
+    private_note(:ai_return_unavailable) unless ai['handoff_note_id']
   end
 
   def eligible_number(outbound = nil, review: 'requested')
@@ -192,7 +188,8 @@ class Custom::Voice::AiDropReturn
   def claim!
     source.with_lock do
       next false if source.meta['return_claimed_at'] || source.meta['return_call_id']
-      next false unless %w[requested ai_requested note].include?(ai['return_review']) && eligible?
+      next false if ambiguous_transfer?
+      next false unless %w[requested ai_requested].include?(ai['return_review']) && eligible?
 
       source.update!(meta: source.meta.merge('return_claimed_at' => Time.current.to_i))
     end

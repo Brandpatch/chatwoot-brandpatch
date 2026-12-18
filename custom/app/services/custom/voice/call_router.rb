@@ -22,6 +22,14 @@ module Custom
         @language = language
       end
 
+      # Advisory only. The actual reservation still checks presence and the
+      # supervisor's pause under the account lock after the caller chooses.
+      def handoff_wait_reason
+        return 'paused' if inbox.account.reload.brandpatch_inbound_calls_paused?
+
+        'busy' unless eligible_agents.exists?
+      end
+
       # Picks an agent and writes the reservation onto the call in the same
       # breath, which next_agent on its own cannot do.
       #
@@ -56,7 +64,9 @@ module Custom
           # Arm before assignment and browser notifications, which can fail
           # independently. A queue wake with no free agent keeps its old timer.
           if agent || mode != :waiting || outcome
-            CallRingTimeoutJob.set(wait: inbox.channel.ring_timeout_seconds.seconds).perform_later(call.id, agent&.id)
+            delay = inbox.channel.ring_timeout_seconds
+            delay = [delay, call.remaining_queue_seconds].min if call.meta.dig('ai', 'wait_limit_seconds')
+            CallRingTimeoutJob.set(wait: [delay, 0].max.seconds).perform_later(call.id, agent&.id)
           end
           agent
         end
@@ -179,6 +189,12 @@ module Custom
         meta = call.meta.dup
         meta['routing_deferred'] = false if resume
         meta['queued_at'] = Time.current.to_i if resume && call.ai?
+        # Availability can change between the prompt and reservation, or
+        # after a missed ring. Never restart the clock on a later attempt.
+        if !agent && call.ai? && meta['queued_at'] && !meta.dig('ai', 'wait_limit_seconds')
+          limit = [Custom::Voice::AiHandoff::SHORT_WAIT_SECONDS, inbox.channel.max_wait_seconds].min
+          meta['ai'] = meta['ai'].merge('wait_limit_seconds' => limit)
+        end
         meta['rang_agent_ids'] = previously_rung(call) | [agent.id] if agent
         call.update!(current_ring_agent_id: agent&.id, meta: meta)
         RingAttemptTracker.close!(call, outcome, agent_id: previous) if previous
