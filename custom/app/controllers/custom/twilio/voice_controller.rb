@@ -272,7 +272,7 @@ module Custom
 
       def render_handoff(call, action)
         return head :no_content if action == :closed
-        return render xml: paused_team_twiml if action == :prompt
+        return render xml: team_wait_twiml(call) if action == :prompt
 
         Custom::Voice::InboundCallBuilder.continue_routing!(call) if action == :route
         call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
@@ -284,12 +284,18 @@ module Custom
 
       # The AI line is Spanish (see ai_twiml). Do not inherit the agent's
       # dashboard locale or promise a callback when the phones are paused.
-      def paused_team_twiml
+      def team_wait_twiml(call)
+        wait = call.meta.dig('ai', 'wait_limit_seconds') || inbox_channel.max_wait_seconds
+        reason = if call.meta.dig('ai', 'wait_reason') == 'busy'
+                   'En este momento no hay agentes disponibles.'
+                 else
+                   'Las llamadas automáticas al equipo están en pausa.'
+                 end
         url = Rails.application.routes.url_helpers.custom_twilio_voice_ai_wait_url(phone: inbox_channel.voice_webhook_key)
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
           response.gather(num_digits: 1, timeout: 5, action: url, method: 'POST', action_on_empty_result: true) do |gather|
-            gather.say(language: 'es-MX', message: 'En este momento las llamadas al equipo están en pausa. ' \
-                        'Dejé una nota para el equipo. Puedes escribirnos por el chat. Si prefieres esperar en línea, marca uno.')
+            gather.say(language: 'es-MX', message: "#{reason} Si quieres esperar hasta #{wait} segundos, marca uno. " \
+                        'Si no, dejaré tu caso al equipo para revisión. También puedes escribirnos por el chat.')
           end
           response.hangup
         end.to_s

@@ -11,7 +11,7 @@ module Custom
         return end_wait!(call) if call.status == 'no_answer' && call.meta['queue_cleanup_pending']
         return unless awaiting_turn?(call, expected_agent_id)
 
-        if claimed_agent_id || remaining_wait(call) <= 0
+        if claimed_agent_id || call.remaining_queue_seconds <= 0
           expire_call!(call, expected_agent_id, claimed_agent_id)
         elsif !call.accepted_by_agent_id
           Custom::Voice::CallEscalationService.new(call: call, outcome: Custom::CallRingAttempt::TIMEOUT).perform
@@ -22,15 +22,10 @@ module Custom
         # waiting forever. reserve_for! refreshes the row on a concurrent click.
         return unless !claimed_agent_id && call.accepted_by_agent_id && awaiting_turn?(call, expected_agent_id)
 
-        self.class.set(wait: [remaining_wait(call), 15].max.seconds).perform_later(call.id, expected_agent_id, call.accepted_by_agent_id)
+        self.class.set(wait: [call.remaining_queue_seconds, 15].max.seconds).perform_later(call.id, expected_agent_id, call.accepted_by_agent_id)
       end
 
       private
-
-      def remaining_wait(call)
-        waiting_since = (call.meta['queued_at'] || call.meta['initiated_at'] || call.created_at).to_i
-        call.inbox.channel.max_wait_seconds - (Time.current.to_i - waiting_since)
-      end
 
       def awaiting_turn?(call, agent_id)
         call.incoming? && call.ringing? && !call.routing_deferred? && call.current_ring_agent_id == agent_id
