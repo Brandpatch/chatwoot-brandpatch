@@ -740,7 +740,41 @@
   },
   "AGENT_AVAILABILITY_REPORT": {
     "HEADER": "Disponibilidad",
-    "DESCRIPTION": "Línea de tiempo diaria de disponibilidad de los agentes."
+    "DESCRIPTION": "Línea de tiempo diaria de disponibilidad de los agentes.",
+    "LOADING": "Cargando disponibilidad...",
+    "ERROR": "No se pudo cargar la disponibilidad. Intentá de nuevo.",
+    "RETRY": "Reintentar",
+    "EMPTY_TITLE": "No hay agentes para mostrar",
+    "EMPTY_DESCRIPTION": "No hay agentes en esta cuenta para el día seleccionado.",
+    "EMPTY_AGENT_TITLE": "Agente no disponible",
+    "EMPTY_AGENT_DESCRIPTION": "No encontramos a este agente en el día seleccionado.",
+    "PREVIOUS_DAY": "Día anterior",
+    "NEXT_DAY": "Día siguiente",
+    "TODAY": "Hoy",
+    "SELECT_DAY": "Seleccionar día",
+    "TEAM_TIMELINE": "Línea de tiempo del equipo",
+    "TIMELINE_ARIA_LABEL": "Línea de tiempo de disponibilidad de 00:00 a 24:00",
+    "CURRENT_TIME": "Ahora",
+    "TOOLTIP": "{state}: {start} – {end} ({duration})",
+    "STATES": {
+      "AVAILABLE": "Disponible",
+      "BUSY": "Ocupado",
+      "OFFLINE": "Desconectado",
+      "UNKNOWN": "Sin datos"
+    },
+    "DETAIL": {
+      "BACK": "Volver a Disponibilidad",
+      "TIMELINE": "Línea de tiempo",
+      "TOTALS": "Totales",
+      "SPANS": "Tramos",
+      "NO_SPANS": "No hay tramos para este día.",
+      "TABLE": {
+        "STATE": "Estado",
+        "START": "Inicio",
+        "END": "Fin",
+        "DURATION": "Duración"
+      }
+    }
   },
   "SUMMARY_REPORTS": {
     "INBOX": "Bandeja de entrada",
