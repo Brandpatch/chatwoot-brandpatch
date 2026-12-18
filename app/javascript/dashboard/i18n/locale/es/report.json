@@ -738,6 +738,10 @@
       "VIEW_DETAILS": "Ver detalles"
     }
   },
+  "AGENT_AVAILABILITY_REPORT": {
+    "HEADER": "Disponibilidad",
+    "DESCRIPTION": "Línea de tiempo diaria de disponibilidad de los agentes."
+  },
   "SUMMARY_REPORTS": {
     "INBOX": "Bandeja de entrada",
     "AGENT": "Agente",

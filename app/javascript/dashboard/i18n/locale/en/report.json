@@ -743,6 +743,10 @@
       "VIEW_DETAILS": "View Details"
     }
   },
+  "AGENT_AVAILABILITY_REPORT": {
+    "HEADER": "Availability",
+    "DESCRIPTION": "Daily timeline of agent availability."
+  },
   "SUMMARY_REPORTS": {
     "INBOX": "Inbox",
     "AGENT": "Agent",
