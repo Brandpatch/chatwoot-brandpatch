@@ -8,23 +8,27 @@ class Twilio::IncomingMessageService
   def perform
     return if twilio_channel.blank?
 
-    set_contact
-    set_conversation
-    @message = @conversation.messages.build(
-      content: message_body,
-      account_id: @inbox.account_id,
-      inbox_id: @inbox.id,
-      message_type: :incoming,
-      sender: @contact,
-      source_id: params[:SmsSid],
-      content_attributes: message_content_attributes
-    )
+    # Keep network downloads outside the transaction. Contact/conversation
+    # creation must wait for the same SID lock as the recovery writer.
+    @message = ::Message.new(content: message_body, account_id: inbox.account_id, inbox_id: inbox.id,
+                             message_type: :incoming, source_id: message_sid, content_attributes: message_content_attributes)
     attach_files
     attach_location if location_message?
-    @message.save!
+
+    ::Twilio::MessageLock.synchronize(inbox, message_sid) do
+      next if message_sid.present? && inbox.messages.exists?(source_id: message_sid)
+
+      set_contact
+      set_conversation
+      @message.update!(conversation: @conversation, sender: @contact)
+    end
   end
 
   private
+
+  def message_sid
+    params[:SmsSid].presence || params[:MessageSid]
+  end
 
   def twilio_channel
     @twilio_channel ||= ::Channel::TwilioSms.find_by(messaging_service_sid: params[:MessagingServiceSid]) if params[:MessagingServiceSid].present?
@@ -153,7 +157,7 @@ class Twilio::IncomingMessageService
     attachment_file = Twilio::MediaDownloadService.new(
       channel: twilio_channel,
       media_url: media_url,
-      message_sid: params[:SmsSid].presence || params[:MessageSid],
+      message_sid: message_sid,
       media_index: media_index,
       retry_delays: media_retry_delays
     ).perform

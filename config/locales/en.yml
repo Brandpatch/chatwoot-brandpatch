@@ -362,6 +362,9 @@ en:
     attachment: 'Attachment'
     no_content: 'No content'
   conversations:
+    twilio_recovery:
+      call: 'Twilio recorded an incoming call that Chatwoot missed. Check the call log and later contact before deciding how to follow up. This note does not authorize a callback.'
+      message: 'Twilio recorded an incoming WhatsApp message that needs manual review. Check the original message and later replies before taking any action.'
     captain:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
