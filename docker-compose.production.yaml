@@ -2,7 +2,7 @@ version: '3'
 
 services:
   base: &base
-    image: ghcr.io/brandpatch/chatwoot-brandpatch:latest
+    image: ${CHATWOOT_IMAGE:-ghcr.io/brandpatch/chatwoot-brandpatch:latest}
     env_file: .env
     volumes:
       - storage_data:/app/storage
@@ -14,7 +14,7 @@ services:
       - ./custom-brand/assets/favicon-32x32.png:/app/public/favicon-32x32.png:ro
       - ./custom-brand/custom.css:/app/public/brand-assets/custom.css:ro
 
-  rails:
+  rails: &rails
     <<: *base
     depends_on:
       - postgres
@@ -25,11 +25,12 @@ services:
       - NODE_ENV=production
       - RAILS_ENV=production
       - INSTALLATION_ENV=docker
+      - CHATWOOT_RELEASE
     entrypoint: docker/entrypoints/rails.sh
     command: ['bundle', 'exec', 'rails', 's', '-p', '3000', '-b', '0.0.0.0']
     restart: always
 
-  sidekiq:
+  sidekiq: &sidekiq
     <<: *base
     depends_on:
       - postgres
@@ -40,6 +41,17 @@ services:
       - INSTALLATION_ENV=docker
     command: ['bundle', 'exec', 'sidekiq', '-C', 'config/sidekiq.yml']
     restart: always
+
+  # Started explicitly by deployment/rollout. Never start a second worker by default.
+  rails_green:
+    <<: *rails
+    profiles: [rollout]
+    ports:
+      - '127.0.0.1:3001:3000'
+
+  sidekiq_green:
+    <<: *sidekiq
+    profiles: [rollout]
 
   postgres:
     image: pgvector/pgvector:pg16

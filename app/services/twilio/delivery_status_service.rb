@@ -2,17 +2,36 @@ class Twilio::DeliveryStatusService
   pattr_initialize [:params!]
   # Reference: https://www.twilio.com/docs/messaging/api/message-resource#message-status-values
 
+  # A delayed callback must not undo a later receipt observed by the poller.
+  def self.advance?(current, target)
+    (current == 'sent' && %w[delivered read failed].include?(target)) || (current == 'delivered' && target == 'read')
+  end
+
+  # Check uniqueness before filtering out private or incoming rows. A
+  # duplicate with a different message type still makes the SID ambiguous.
+  def self.public_outbound(inbox, sid, lock:)
+    return if sid.blank?
+
+    matches = inbox.messages.where(account_id: inbox.account_id, source_id: sid).limit(2).lock(lock).to_a
+    message = matches.first
+    message if matches.one? && !message.private? && (message.outgoing? || message.template?)
+  end
+
   def perform
-    return if twilio_channel.blank?
+    return unless twilio_channel && supported_status?
+    return if params[:AccountSid].present? && twilio_channel.account_sid != params[:AccountSid]
 
-    return unless supported_status?
-
-    process_statuses if message.present?
+    ::Message.transaction do
+      @message = self.class.public_outbound(twilio_channel.inbox, params[:MessageSid], lock: true)
+      process_statuses if @message
+    end
   end
 
   private
 
   def process_statuses
+    return unless self.class.advance?(@message.status, status) || (@message.failed? && error_occurred?)
+
     @message.status = status
     @message.external_error = external_error if error_occurred?
     @message.save!
@@ -51,12 +70,6 @@ class Twilio::DeliveryStatusService
                         end
     log_channel_not_found if @twilio_channel.blank?
     @twilio_channel
-  end
-
-  def message
-    return unless params[:MessageSid]
-
-    @message ||= twilio_channel.inbox.messages.find_by(source_id: params[:MessageSid])
   end
 
   def log_channel_not_found

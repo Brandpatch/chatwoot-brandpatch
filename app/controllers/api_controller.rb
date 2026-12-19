@@ -2,6 +2,7 @@ class ApiController < ApplicationController
   skip_before_action :set_current_user, only: [:index]
 
   def index
+    response.set_header('X-Chatwoot-Release', "#{GIT_HASH}/#{ENV.fetch('CHATWOOT_RELEASE')}") if ENV['CHATWOOT_RELEASE'].present?
     render json: { version: Chatwoot.config[:version],
                    timestamp: Time.now.utc.to_fs(:db),
                    queue_services: redis_status,
