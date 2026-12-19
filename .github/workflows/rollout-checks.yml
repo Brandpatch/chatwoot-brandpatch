@@ -1,0 +1,41 @@
+name: Chatwoot rollout checks
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/rollout-checks.yml'
+      - '.github/workflows/chatwoot-release.yml'
+      - '.github/workflows/deploy-*.yml'
+      - 'deployment/rollout/**'
+      - 'docker-compose*.yaml'
+      - 'app/controllers/api_controller.rb'
+
+permissions:
+  contents: read
+
+jobs:
+  rollout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check both Compose slots and release scripts
+        run: |
+          bash -n deployment/rollout/send.sh
+          ruby -c deployment/rollout/worker.rb
+          touch .env
+          for file in docker-compose.yaml docker-compose.production.yaml
+          do
+            docker compose -p chatwoot -f "$file" --profile rollout config --quiet
+          done
+      - name: Exercise traffic switches and rollback failures
+        run: |
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx
+          fi
+          nginx -v
+          python3 -B -m unittest discover -s deployment/rollout -v
