@@ -56,6 +56,34 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
     with_modified_env(settings) { post url, params: fields, headers: { 'X-Twilio-Signature' => signature } }
   end
 
+  it 'accepts an unconfirmed hangup once without scheduling a callback or counting a resolution' do
+    source.merge_ai!(resultado: nil, return_review: nil, return_voice_selected: true, report_received_at: nil)
+    report = { 'callSid' => source.provider_call_id, 'canal' => 'normal', 'resultado' => 'sin_confirmar', 'codigo' => 'hangup',
+               'devolucion' => Custom::Voice::AiDropReturn::CONSENT, 'devolucionIA' => true }
+    body = report.to_json
+    signature = OpenSSL::HMAC.hexdigest('SHA256', settings[:VOICE_AI_SHARED_SECRET], body)
+    headers = { 'Content-Type' => 'application/json', 'X-Voice-Signature' => "sha256=#{signature}" }
+
+    with_modified_env(settings) do
+      expect(Custom::Voice::AiDropReturn.enabled?(source)).to be(true)
+      expect(source.display_kind).to eq('ai_unconfirmed')
+      expect do
+        post '/voice_ai/report', params: body, headers: headers
+        expect(response).to have_http_status(:accepted)
+        post '/voice_ai/report', params: body, headers: headers
+        expect(response).to have_http_status(:ok)
+      end.to have_enqueued_job(Custom::Voice::AiReportJob).once
+      expect { Custom::Voice::AiReportJob.perform_now(source.id, report) }.not_to have_enqueued_job(Custom::Voice::AiDropReturnJob)
+      Custom::Voice::AiDropReturnJob.perform_now(source.id)
+    end
+
+    expect(calls).not_to have_received(:create)
+    expect(source.reload.meta['ai']).to include('resultado' => 'sin_confirmar', 'return_review' => nil)
+    expect(source.display_kind).to eq('ai_unconfirmed')
+    expect(conversation.messages.where(private: true).sole.content).to include('without confirmation')
+    expect(Custom::Voice::CallsCsvRows.new(Custom::Call.where(id: source.id), batch_size: 10).first.kind).to eq('ai_unconfirmed')
+  end
+
   it 'claims one dial without reserving an agent or texting the voice bubble' do
     2.times { dial }
     expect(calls).to have_received(:create).once.with(

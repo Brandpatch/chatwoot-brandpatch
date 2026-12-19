@@ -250,6 +250,8 @@ en:
       notes: Private notes
       resolved_conversations: Resolved conversations
       ai_resolved_calls: Resolved by the AI
+      ai_unconfirmed_calls: AI resolution unconfirmed
+      ai_abandoned_calls: Caller hung up on the AI
       ai_handed_off_calls: Handed off by the AI
       ai_resolution_rate: AI resolution rate
       ai_minutes: Minutes with the AI
@@ -288,8 +290,11 @@ en:
         failed: Failed
         with_ai: With the AI
         ai_resolved: Resolved by the AI
+        ai_unconfirmed: AI resolution unconfirmed
+        ai_abandoned: Caller hung up on the AI
       ai_resultados:
         resuelta: Resolved
+        sin_confirmar: Resolution unconfirmed
         traspasada: Human handoff requested
         colgo_cliente: Caller hung up
         error: Error
@@ -362,6 +367,9 @@ en:
     attachment: 'Attachment'
     no_content: 'No content'
   conversations:
+    twilio_recovery:
+      call: 'Twilio recorded an incoming call that Chatwoot missed. Check the call log and later contact before deciding how to follow up. This note does not authorize a callback.'
+      message: 'Twilio recorded an incoming WhatsApp message that needs manual review. Check the original message and later replies before taking any action.'
     captain:
       handoff: 'Transferring to another agent for further assistance.'
     voice:
@@ -377,6 +385,7 @@ en:
         summary: 'Summary: %{summary}'
         result:
           resuelta: 'resolved by the AI'
+          sin_confirmar: 'call ended without confirmation of a resolution'
           traspasada: 'requested a human handoff'
           colgo_cliente: 'the caller hung up'
           error: 'the AI failed'
