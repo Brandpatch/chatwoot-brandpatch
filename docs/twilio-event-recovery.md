@@ -1,10 +1,10 @@
 # Recovering missed Twilio events
 
-The worker is off by default. It reads dedicated WhatsApp numbers and enabled voice lines. It skips training lines, messaging services and muted voice intake. Nothing in this path dials, sends, downloads media, reopens conversations or dispatches bot events.
+The worker is off by default. It reads dedicated WhatsApp numbers and enabled voice lines. It skips training lines, events routed to configured messaging-service inboxes and muted voice intake. Nothing in this path dials, sends, downloads media, reopens conversations or dispatches bot events.
 
 ## Preview and rollout
 
-Set `TWILIO_RECOVERY_MODE=preview`, `TWILIO_RECOVERY_ACCOUNT_ID` and `TWILIO_RECOVERY_INBOX_IDS` on the Sidekiq workers. Supply one account and one to eight comma-separated numeric inbox IDs. Restart workers and inspect `TWILIO_RECOVERY` logs. To enable writes set the mode to `repair` after verifying the preview. Unset the mode and restart workers to disable.
+Set `TWILIO_RECOVERY_MODE=preview`, `TWILIO_RECOVERY_ACCOUNT_ID` and `TWILIO_RECOVERY_INBOX_IDS` on the Sidekiq workers. Supply one account and one to eight comma-separated numeric inbox IDs. Apply the worker configuration through deployment and inspect `TWILIO_RECOVERY` logs. To enable writes set the mode to `repair` after verifying the preview. Unset the mode to disable. For Docker Compose, recreate the active worker through deployment after each environment change. A plain restart retains the previous environment.
 
 Every five minutes the worker scans 30 minutes ending two minutes ago. Each stream has eight seconds and two pages of 100 records. `capped` means the page budget was used. `covered` means the provider list ended or reached records older than the window. Receipt coverage measures the original send window. Updates to older sends are best effort because Twilio orders messages by send time. Incomplete scans are reported through Rails error reporting and discarded. Check provider logs manually for gaps before assuming recovery. The next scheduled run overlaps and safely repeats completed work.
 

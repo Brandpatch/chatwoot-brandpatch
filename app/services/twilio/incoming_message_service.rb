@@ -7,6 +7,7 @@ class Twilio::IncomingMessageService
 
   def perform
     return if twilio_channel.blank?
+    return if params[:NumMedia].to_i.positive? && already_received?
 
     # Keep network downloads outside the transaction. Contact/conversation
     # creation must wait for the same SID lock as the recovery writer.
@@ -16,7 +17,7 @@ class Twilio::IncomingMessageService
     attach_location if location_message?
 
     ::Twilio::MessageLock.synchronize(inbox, message_sid) do
-      next if message_sid.present? && inbox.messages.exists?(source_id: message_sid)
+      next if already_received?
 
       set_contact
       set_conversation
@@ -25,6 +26,10 @@ class Twilio::IncomingMessageService
   end
 
   private
+
+  def already_received?
+    message_sid.present? && inbox.messages.exists?(source_id: message_sid)
+  end
 
   def message_sid
     params[:SmsSid].presence || params[:MessageSid]

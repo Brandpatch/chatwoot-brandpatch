@@ -53,6 +53,29 @@ RSpec.describe Custom::Twilio::EventRecovery do
     expect(thread.reload.last_activity_at).to eq(5.minutes.ago)
   end
 
+  it 'skips media download on a duplicate live webhook' do
+    create(:message, source_id: sid, account: account, inbox: inbox, conversation: thread, sender: contact)
+    params = { AccountSid: channel.account_sid, To: channel.phone_number, SmsSid: sid, From: link.source_id,
+               NumMedia: '1', MediaUrl0: 'https://example.com/media' }
+
+    expect(Twilio::MediaDownloadService).not_to receive(:new)
+    expect { Twilio::IncomingMessageService.new(params: params).perform }.not_to change(Message, :count)
+  end
+
+  it 'does not recover messages or receipts routed to a configured messaging service' do
+    service = create(:channel_twilio_sms, :whatsapp, account: account, account_sid: channel.account_sid)
+    routed = payload.merge('messaging_service_sid' => service.messaging_service_sid)
+    incoming.replace([Twilio::REST::Api::V2010::AccountContext::MessageInstance.new(nil, routed)])
+    receipt = routed.merge('sid' => "SM#{'b' * 32}", 'from' => channel.phone_number, 'to' => link.source_id, 'direction' => 'outbound-api',
+                           'date_updated' => 4.minutes.ago.utc.rfc2822, 'status' => 'delivered')
+    receipts << Twilio::REST::Api::V2010::AccountContext::MessageInstance.new(nil, receipt)
+    message = create(:message, source_id: receipt['sid'], account: account, inbox: inbox, conversation: thread, message_type: :outgoing)
+
+    expect(repair.perform[:events]).to be_empty
+    expect(thread.messages.sole).to eq(message)
+    expect(message.reload).to be_sent
+  end
+
   it 'checks again under the SID lock when a live insert wins' do
     allow(Twilio::MessageLock).to receive(:synchronize).and_wrap_original do |method, *args, &block|
       create(:message, source_id: sid, account: account, inbox: inbox, conversation: thread, sender: contact, content: 'original')
@@ -132,7 +155,19 @@ RSpec.describe Custom::Twilio::EventRecovery do
                          'date_updated' => 4.minutes.ago.utc.rfc2822, 'status' => 'delivered')
     receipts << Twilio::REST::Api::V2010::AccountContext::MessageInstance.new(nil, data)
     expect(repair.perform[:events].pluck(:action)).to eq([:review_receipt])
+    Twilio::DeliveryStatusService.new(params: { AccountSid: channel.account_sid, From: channel.phone_number,
+                                                MessageSid: sid, MessageStatus: 'delivered' }).perform
     expect(thread.messages.sent.count).to eq(2)
+  end
+
+  it 'rejects incoming and private messages but accepts a public template for live delivery' do
+    records = [{ message_type: :incoming }, { message_type: :outgoing, private: true }, { message_type: :template }]
+    records.each_with_index do |attrs, index|
+      message = create(:message, source_id: "SM#{index.to_s * 32}", account: account, inbox: inbox, conversation: thread, **attrs)
+      Twilio::DeliveryStatusService.new(params: { AccountSid: channel.account_sid, From: channel.phone_number,
+                                                  MessageSid: message.source_id, MessageStatus: 'delivered' }).perform
+    end
+    expect(thread.messages.reorder(:id).pluck(:status)).to eq(%w[sent sent delivered])
   end
 
   it 'reports a failed page without leaking the exception or losing other streams' do

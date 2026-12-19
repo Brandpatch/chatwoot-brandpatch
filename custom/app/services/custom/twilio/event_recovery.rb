@@ -107,12 +107,21 @@ class Custom::Twilio::EventRecovery
   end
 
   def relevant?(kind, event)
-    return false unless event.account_sid == channel.account_sid
+    return false unless routed_here?(kind, event)
     return receipt?(event) if kind == :receipt
     return false unless event.direction == 'inbound' && event.to == address
     return terminal_call?(event) if kind == :call
 
     event.sid.to_s.match?(MESSAGE_SID) && event.status == 'received'
+  end
+
+  def routed_here?(kind, event)
+    return false unless event.account_sid == channel.account_sid
+    return true if kind == :call || event.messaging_service_sid.blank?
+
+    # Configured messaging services take precedence over a matching number
+    # during live intake, and their messages use a different inbox/SID lock.
+    !::Channel::TwilioSms.exists?(messaging_service_sid: event.messaging_service_sid)
   end
 
   def terminal_call?(event)
@@ -132,10 +141,8 @@ class Custom::Twilio::EventRecovery
   end
 
   def receipt(event)
-    matches = inbox.messages.where(account_id: inbox.account_id, source_id: event.sid).limit(2).lock(repair).to_a
-    message = matches.first
-    return :review_receipt unless matches.one? && !message.private? && (message.outgoing? || message.template?)
-    return :review_receipt unless same_recipient?(message, event)
+    message = ::Twilio::DeliveryStatusService.public_outbound(inbox, event.sid, lock: repair)
+    return :review_receipt unless message && same_recipient?(message, event)
 
     update_receipt(message, event)
   end

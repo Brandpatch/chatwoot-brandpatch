@@ -7,15 +7,23 @@ class Twilio::DeliveryStatusService
     (current == 'sent' && %w[delivered read failed].include?(target)) || (current == 'delivered' && target == 'read')
   end
 
+  # Check uniqueness before filtering out private or incoming rows. A
+  # duplicate with a different message type still makes the SID ambiguous.
+  def self.public_outbound(inbox, sid, lock:)
+    return if sid.blank?
+
+    matches = inbox.messages.where(account_id: inbox.account_id, source_id: sid).limit(2).lock(lock).to_a
+    message = matches.first
+    message if matches.one? && !message.private? && (message.outgoing? || message.template?)
+  end
+
   def perform
-    return if twilio_channel.blank?
+    return unless twilio_channel && supported_status?
+    return if params[:AccountSid].present? && twilio_channel.account_sid != params[:AccountSid]
 
-    return unless supported_status?
-
-    message&.with_lock do
-      next unless @message.source_id == params[:MessageSid] && @message.inbox_id == twilio_channel.inbox.id
-
-      process_statuses
+    ::Message.transaction do
+      @message = self.class.public_outbound(twilio_channel.inbox, params[:MessageSid], lock: true)
+      process_statuses if @message
     end
   end
 
@@ -62,12 +70,6 @@ class Twilio::DeliveryStatusService
                         end
     log_channel_not_found if @twilio_channel.blank?
     @twilio_channel
-  end
-
-  def message
-    return unless params[:MessageSid]
-
-    @message ||= twilio_channel.inbox.messages.find_by(source_id: params[:MessageSid])
   end
 
   def log_channel_not_found
