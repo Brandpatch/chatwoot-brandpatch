@@ -7,6 +7,7 @@ import { useSnakeCase } from 'dashboard/composables/useTransformKeys';
 
 // components
 import ReplyBox from './ReplyBox.vue';
+import ResolutionMacroReminder from './ResolutionMacroReminder.vue';
 import MessageList from 'next/message/MessageList.vue';
 import ConversationLabelSuggestion from './conversation/LabelSuggestion.vue';
 import Banner from 'dashboard/components/ui/Banner.vue';
@@ -44,6 +45,7 @@ export default {
   components: {
     MessageList,
     ReplyBox,
+    ResolutionMacroReminder,
     Banner,
     ConversationLabelSuggestion,
     Spinner,
@@ -548,6 +550,7 @@ export default {
           />
         </div>
       </div>
+      <ResolutionMacroReminder v-if="isOpen" />
       <ResizableEditorWrapper
         ref="resizableEditorWrapperRef"
         :container-height="Math.max(0, containerHeight - topBannerHeight)"

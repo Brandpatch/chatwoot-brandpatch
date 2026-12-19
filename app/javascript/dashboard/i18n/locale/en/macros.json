@@ -1,6 +1,7 @@
 {
   "MACROS": {
     "HEADER": "Macros",
+    "ALEJANDRO_REMINDER": "After your last reply, record the outcome with one Alejandro macro before closing.",
     "DESCRIPTION": "A macro is a set of saved actions that help customer service agents easily complete tasks. The agents can define a set of actions like tagging a conversation with a label, sending an email transcript, updating a custom attribute, etc., and they can run these actions in a single click.",
     "LEARN_MORE": "Learn more about macros",
     "COUNT": "{n} macro | {n} macros",

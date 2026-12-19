@@ -54,7 +54,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <div :data-macros-for="conversationId">
     <div v-if="!uiFlags.isFetching && !macros.length" class="p-3">
       <p class="flex flex-col items-center justify-center h-full">
         {{ $t('MACROS.LIST.404') }}

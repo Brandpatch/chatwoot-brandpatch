@@ -571,6 +571,7 @@
       "NOTES": "Notes",
       "RESOLVED": "Resolved",
       "AI_RESOLVED": "Resolved by the AI",
+      "AI_UNCONFIRMED": "AI resolution unconfirmed",
       "AI_HANDED_OFF": "Handed off by the AI",
       "AI_ABANDONED": "Caller hung up on the AI",
       "AI_RESOLUTION_RATE": "AI resolution rate",
@@ -603,7 +604,11 @@
       },
       "AI_RESOLVED": {
         "LABEL": "Resolved by the AI",
-        "TOOLTIP": "Inbound calls the voice AI ended on its own, without handing them to a person."
+        "TOOLTIP": "Inbound calls the voice AI reported as resolved without an agent."
+      },
+      "AI_UNCONFIRMED": {
+        "LABEL": "AI resolution unconfirmed",
+        "TOOLTIP": "Inbound calls that ended with the AI without a confirmed outcome, including calls awaiting a report."
       },
       "AI_HANDED_OFF": {
         "LABEL": "Handed off by the AI",
@@ -615,7 +620,7 @@
       },
       "AI_RESOLUTION_RATE": {
         "LABEL": "AI resolution rate",
-        "TOOLTIP": "Calls the AI resolved on its own out of every call it took, resolved or handed off."
+        "TOOLTIP": "Share of AI outcomes reported as resolved. The total includes handoffs, caller hang-ups and unconfirmed endings."
       },
       "AI_MINUTES": {
         "LABEL": "Minutes with the AI",

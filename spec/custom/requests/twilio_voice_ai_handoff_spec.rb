@@ -168,6 +168,7 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
       Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
       Custom::Voice::AiDropReturnJob.perform_now(call.id)
       expect(call.reload.meta.dig('ai', 'handoff_outcome')).to eq('unconfirmed')
+      expect(call.push_event_data).not_to have_key(:ai_handoff_joined)
       expect(call).not_to be_answered
     end
   end
@@ -189,14 +190,43 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   it 'leaves an ordinary live call untouched and credits a late human join' do
     post connect, params: payload
     travel 16.seconds
-    call.reload.update!(accepted_by_agent_id: agent.id, accepted_broadcast_at: Time.current.to_i, started_at: Time.current, status: 'in_progress')
+    call.reload.update!(accepted_by_agent_id: agent.id, started_at: Time.current, status: 'in_progress', conversation_created: true)
+    expect(call.push_event_data).not_to have_key(:ai_handoff_joined)
+    call.update!(accepted_broadcast_at: Time.current.to_i)
+    expect(call.push_event_data).to include(accepted_by_agent_id: agent.id, ai_handoff_joined: true, ai_handoff_first_call: true)
     travel 50.seconds
     Custom::Voice::CallRingTimeoutJob.perform_now(call.id, agent.id)
     expect(call.reload).to be_in_progress
     Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+    expect(call.reload.push_event_data).to include(ai_handoff_joined: true)
     expect { Custom::Voice::AiDropReturnJob.perform_now(call.id) }.not_to change { conversation.messages.where(private: true).count }
     expect(call.reload.meta['ai']).to include('handoff_outcome' => 'connected', 'handoff_wait_seconds' => 16)
     expect(call).to be_answered
+  end
+
+  it 'only credits an explicit resolution and keeps dashboard totals and inbox rates consistent' do
+    results = ['resuelta', 'sin_confirmar', nil, 'unknown', 'colgo_cliente', 'traspasada']
+    calls = results.map.with_index do |result, index|
+      status = result == 'traspasada' ? 'transferred' : 'ended'
+      Custom::Call.create!(account: account, inbox: channel.inbox, conversation: conversation, contact: conversation.contact,
+                           provider: :twilio, direction: :incoming, status: 'completed', provider_call_id: "CAend#{index}",
+                           meta: { 'ai' => { 'status' => status, 'resultado' => result } })
+    end
+
+    scope = Custom::Call.where(id: calls.map(&:id))
+    expect(scope.ai_resolved).to contain_exactly(calls.first)
+    expect(scope.ai_abandoned).to contain_exactly(calls[4])
+    expect(Custom::CallFinder::AI_STATUS_FILTERS.fetch('ai_unconfirmed').call(scope)).to match_array(calls[1..3])
+    expect(calls.map(&:display_kind)).to eq(%w[ai_resolved ai_unconfirmed ai_unconfirmed ai_unconfirmed ai_abandoned missed])
+    stats = Custom::Voice::CallStatsBuilder.new(account: account, group_by: :inbox, inbox_id: channel.inbox.id,
+                                                date_range: 1.day.ago..1.day.from_now).perform
+    [stats[:totals], stats[:rows].sole].each do |row|
+      expect(row).to include(ai_resolved_calls: 1, ai_unconfirmed_calls: 3, ai_abandoned_calls: 1,
+                             ai_handed_off_calls: 1, ai_resolution_rate: 0.1667, unattended_calls: 5)
+    end
+    expect(calls[2].claim_ai_report!('resuelta')).to be(true)
+    expect(calls[2].reload.display_kind).to eq('ai_resolved')
+    expect(scope.ai_resolved.count).to eq(2)
   end
 
   it 'processes a late report and retried jobs as one summary and one review' do

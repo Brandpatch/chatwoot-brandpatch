@@ -101,18 +101,16 @@ const isAiResolved = computed(() => call.value?.kind === CALL_KIND.AI_RESOLVED);
 const didCallerHangUpOnAi = computed(
   () => call.value?.kind === CALL_KIND.AI_ABANDONED
 );
-// Inbound asks whether anybody actually took the call, not what the provider
-// called it: a caller who hangs up while it rings lands on 'completed' with no
-// agent, and going by the status read that as answered while the call list and
-// the reports counted it missed. Outbound keeps the status, since it always
-// carries the agent who dialled and attendance says nothing there. A call the
-// AI resolved on its own, or one the caller abandoned on it, is neither: it is
-// not an agent's miss, so both are excluded here and read off isAiResolved/
-// didCallerHangUpOnAi instead (see labelKey/subtext, which check those first).
+const isAiUnconfirmed = computed(
+  () => call.value?.kind === CALL_KIND.AI_UNCONFIRMED
+);
+const endedWithAi = computed(
+  () => isAiResolved.value || didCallerHangUpOnAi.value || isAiUnconfirmed.value
+);
+// An AI-only ending has its own label, independent of agent attendance.
 const isMissedInbound = computed(
   () =>
-    !isAiResolved.value &&
-    !didCallerHangUpOnAi.value &&
+    !endedWithAi.value &&
     isMissedInboundVoiceCall({
       status: status.value,
       hasAgent: acceptedByAgentId.value != null,
@@ -221,6 +219,7 @@ const labelKey = computed(() => {
     return 'CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP';
   }
   if (isAiResolved.value) return 'CONVERSATION.VOICE_CALL.AI_RESOLVED';
+  if (isAiUnconfirmed.value) return 'CONVERSATION.VOICE_CALL.AI_UNCONFIRMED';
   // Attendance first on purpose: an inbound call nobody took can still be
   // sitting at 'completed', which would otherwise read as "Call ended".
   if (isFailed.value) {
@@ -248,6 +247,9 @@ const subtext = computed(() => {
   if (isAiActive.value) return t('CONVERSATION.VOICE_CALL.WITH_AI_SUBTEXT');
   if (didCallerHangUpOnAi.value) {
     return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP_SUBTEXT');
+  }
+  if (isAiUnconfirmed.value) {
+    return t('CONVERSATION.VOICE_CALL.AI_UNCONFIRMED_SUBTEXT');
   }
   if (isAiResolved.value) {
     return t('CONVERSATION.VOICE_CALL.AI_RESOLVED_SUBTEXT');
@@ -294,7 +296,7 @@ const subtext = computed(() => {
 });
 
 const iconName = computed(() => {
-  if (isAiActive.value || isAiResolved.value || didCallerHangUpOnAi.value) {
+  if (isAiActive.value || endedWithAi.value) {
     return 'i-lucide-bot';
   }
   if (isMissedInbound.value) return ICON_MAP[VOICE_CALL_STATUS.NO_ANSWER];
@@ -309,6 +311,7 @@ const iconName = computed(() => {
 const iconContainerClass = computed(() => {
   if (isAiActive.value) return 'bg-n-teal-3 text-n-teal-11';
   if (didCallerHangUpOnAi.value) return 'bg-n-alpha-2 text-n-ruby-9';
+  if (isAiUnconfirmed.value) return 'bg-n-amber-3 text-n-amber-11';
   if (isAiResolved.value) return 'bg-n-slate-3 text-n-slate-11';
   if (status.value === VOICE_CALL_STATUS.IN_PROGRESS) {
     return 'bg-n-teal-3 text-n-teal-11';
@@ -432,7 +435,7 @@ const inbox = computed(() => store.getters['inboxes/getInbox'](inboxId.value));
 // inbox — a call there cannot be dialled back at all.
 const canCallBack = computed(
   () =>
-    (isMissedInbound.value || isAiResolved.value || didCallerHangUpOnAi.value) &&
+    (isMissedInbound.value || endedWithAi.value) &&
     !!inboxId.value &&
     !!conversationId.value &&
     isOutboundVoiceCallEnabled(inbox.value) &&

@@ -31,7 +31,9 @@
       I18n.t('reports.voice_csv.ai_resolved_calls'),
       I18n.t('reports.voice_csv.ai_handed_off_calls'),
       I18n.t('reports.voice_csv.ai_resolution_rate'),
-      I18n.t('reports.voice_csv.ai_minutes')
+      I18n.t('reports.voice_csv.ai_minutes'),
+      I18n.t('reports.voice_csv.ai_abandoned_calls'),
+      I18n.t('reports.voice_csv.ai_unconfirmed_calls')
     ] -%>
 <%= raw CSVSafe.generate_line [
       t[:received_calls],
@@ -45,7 +47,9 @@
       t[:ai_resolved_calls],
       t[:ai_handed_off_calls],
       t[:ai_resolution_rate],
-      t[:ai_minutes]
+      t[:ai_minutes],
+      t[:ai_abandoned_calls],
+      t[:ai_unconfirmed_calls]
     ] -%>
 <%= raw CSVSafe.generate_line [] -%>
 <%#
@@ -97,7 +101,9 @@
       I18n.t('reports.voice_csv.ai_resolved_calls'),
       I18n.t('reports.voice_csv.ai_handed_off_calls'),
       I18n.t('reports.voice_csv.ai_resolution_rate'),
-      I18n.t('reports.voice_csv.ai_minutes')
+      I18n.t('reports.voice_csv.ai_minutes'),
+      I18n.t('reports.voice_csv.ai_abandoned_calls'),
+      I18n.t('reports.voice_csv.ai_unconfirmed_calls')
     ] -%>
 <% @stats[:rows].each do |row| %>
 <%= raw CSVSafe.generate_line [
@@ -114,7 +120,9 @@
       row[:ai_resolved_calls],
       row[:ai_handed_off_calls],
       row[:ai_resolution_rate],
-      row[:ai_minutes]
+      row[:ai_minutes],
+      row[:ai_abandoned_calls],
+      row[:ai_unconfirmed_calls]
     ] -%>
 <% end %>
 <% end %>
