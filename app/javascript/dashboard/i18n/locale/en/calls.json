@@ -50,6 +50,7 @@
       "IN_PROGRESS": "In progress",
       "WITH_AI": "With the AI",
       "AI_RESOLVED": "Resolved by the AI",
+      "AI_UNCONFIRMED": "AI resolution unconfirmed",
       "AI_HANDED_OFF": "Passed to a person by the AI",
       "AI_ABANDONED": "Caller hung up on the AI",
       "ASSIGNEE": "Assignee",
@@ -67,6 +68,7 @@
       "FAILED": "Failed",
       "WITH_AI": "With the AI",
       "AI_RESOLVED": "Resolved by the AI",
+      "AI_UNCONFIRMED": "AI resolution unconfirmed",
       "AI_ABANDONED": "Caller hung up on the AI"
     },
     "ROW": {

@@ -81,6 +81,7 @@ module Custom
         resolved_by_ai = ai_resolved_calls.count
         handed_off_by_ai = ai_transferred_calls.count
         abandoned_on_ai = ai_abandoned_calls.count
+        unconfirmed = calls.ai_unconfirmed.count
 
         {
           received_calls: calls.incoming.where(status: Custom::Call::TERMINAL_STATUSES).count,
@@ -94,7 +95,8 @@ module Custom
           ai_resolved_calls: resolved_by_ai,
           ai_handed_off_calls: handed_off_by_ai,
           ai_abandoned_calls: abandoned_on_ai,
-          ai_resolution_rate: response_rate(resolved_by_ai, handed_off_by_ai),
+          ai_unconfirmed_calls: unconfirmed,
+          ai_resolution_rate: response_rate(resolved_by_ai, handed_off_by_ai + abandoned_on_ai + unconfirmed),
           ai_minutes: to_minutes(ai_handled_calls.sum(AI_SECONDS_SQL))
         }
       end
@@ -292,6 +294,7 @@ module Custom
         ai_resolved = ai_resolved_calls.group(:inbox_id).count
         ai_handed_off = ai_transferred_calls.group(:inbox_id).count
         ai_abandoned = ai_abandoned_calls.group(:inbox_id).count
+        ai_unconfirmed = calls.ai_unconfirmed.group(:inbox_id).count
         ai_minutes = ai_handled_calls.group(:inbox_id).sum(AI_SECONDS_SQL)
 
         inboxes.map do |inbox|
@@ -311,7 +314,8 @@ module Custom
             ai_resolved_calls: ai_resolved[id].to_i,
             ai_handed_off_calls: ai_handed_off[id].to_i,
             ai_abandoned_calls: ai_abandoned[id].to_i,
-            ai_resolution_rate: response_rate(ai_resolved[id].to_i, ai_handed_off[id].to_i),
+            ai_unconfirmed_calls: ai_unconfirmed[id].to_i,
+            ai_resolution_rate: response_rate(ai_resolved[id].to_i, ai_handed_off[id].to_i + ai_abandoned[id].to_i + ai_unconfirmed[id].to_i),
             ai_minutes: to_minutes(ai_minutes[id])
           }
         end
@@ -323,8 +327,8 @@ module Custom
 
       # ---------- formatting ----------
 
-      # Only turns whose outcome was the agent's to decide count here;
-      # caller_hangup and superseded are excluded on both sides of the ratio.
+      # Agent rates use ring attempts. AI rates include transfers, caller
+      # hang-ups and unconfirmed endings as unsuccessful outcomes.
       def response_rate(taken, missed)
         total = taken + missed
         return nil if total.zero?

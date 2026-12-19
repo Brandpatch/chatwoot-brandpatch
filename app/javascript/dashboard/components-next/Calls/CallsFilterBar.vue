@@ -43,6 +43,7 @@ const ACTIVITY_ICONS = {
   in_progress: 'i-lucide-phone-call',
   with_ai: 'i-lucide-bot',
   ai_resolved: 'i-lucide-bot',
+  ai_unconfirmed: 'i-lucide-circle-alert',
   ai_handed_off: 'i-lucide-bot',
   ai_abandoned: 'i-lucide-bot-off',
 };
@@ -54,6 +55,7 @@ const OTHER_ACTIVITIES = [
   'in_progress',
   'with_ai',
   'ai_resolved',
+  'ai_unconfirmed',
   'ai_handed_off',
   'ai_abandoned',
 ];

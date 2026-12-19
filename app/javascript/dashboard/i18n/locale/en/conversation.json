@@ -148,6 +148,8 @@
       "WITH_AI_SUBTEXT": "No agent on this call yet",
       "AI_RESOLVED": "Resolved by the AI",
       "AI_RESOLVED_SUBTEXT": "No agent needed on this call",
+      "AI_UNCONFIRMED": "AI resolution unconfirmed",
+      "AI_UNCONFIRMED_SUBTEXT": "The call ended without a confirmed solution.",
       "AI_CALLER_HUNG_UP": "Caller hung up",
       "AI_CALLER_HUNG_UP_SUBTEXT": "The contact hung up while talking with the AI"
     },

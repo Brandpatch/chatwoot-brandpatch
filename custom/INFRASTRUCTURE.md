@@ -68,24 +68,17 @@ propio Postgres y su propio Redis.
 
 ## Cómo se despliega
 
-GitHub Actions, dos flujos espejo:
+GitHub Actions ejecuta un [flujo común](../.github/workflows/chatwoot-release.yml)
+desde [develop](../.github/workflows/deploy-development.yml) para dev y
+[main](../.github/workflows/deploy-production.yml) para producción. GHCR guarda
+la imagen por commit. El servidor descarga el digest exacto del build.
 
-| rama | imagen | destino | workflow |
-|---|---|---|---|
-| `develop` | `ghcr.io/brandpatch/chatwoot-brandpatch:test` | dev | [`deploy-development.yml`](../.github/workflows/deploy-development.yml) |
-| `main` | `ghcr.io/brandpatch/chatwoot-brandpatch:latest` | prod chatwoot | [`deploy-production.yml`](../.github/workflows/deploy-production.yml) |
+Nginx alterna entre `rails` (3000) y `rails_green` (3001). Solo un Sidekiq
+consume las colas. Las migraciones se ejecutan antes del cambio y deben ser
+compatibles con ambas versiones. No se reinician las bases ni Evolution.
 
-Cada uno construye la imagen y la empuja a GHCR, copia el compose por SCP y
-entra por SSH para hacer `pull`, `up -d` y `rails db:migrate`.
-
-Dos consecuencias que conviene tener presentes:
-
-- **El `pull` nombra solo `rails` y `sidekiq`.** Postgres y Redis nunca se
-  recrean en un despliegue, así que cambios en la configuración del daemon de
-  Docker —la rotación de logs, por ejemplo— no los alcanzan hasta que alguien
-  los recree a mano.
-- **Evolution API no tiene despliegue automatizado.** Se administra a mano en
-  su servidor.
+Para ubicar el servicio activo, verificar un despliegue o volver a la versión
+anterior, ver la [guía de operación](../deployment/rollout/README.md).
 
 ## Bases de datos y acceso
 
@@ -127,8 +120,8 @@ Notas de diseño que importan si alguien las toca:
 
 ## Cosas que confunden
 
-- **`chatwoot-base-1` aparece como `Exited (0)` y es lo normal.** Corre las
-  migraciones al desplegar y termina. No es un contenedor caído.
+- **El par de contenedores anterior queda detenido.** Permite recuperar la
+  versión previa. Las migraciones usan un contenedor temporal que se elimina.
 - **En producción el compose es `docker-compose.production.yaml`**, no el
   nombre por defecto. Todo comando `docker compose` ahí necesita `-f`.
 - **`docker ps` muestra "Up N days", que es tiempo desde el último reinicio, no

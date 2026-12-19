@@ -20,7 +20,7 @@ class Custom::Voice::AiHandoffFollowUp
       next unless self.class.applies?(call)
       next if call.meta.dig('ai', 'handoff_outcome')
 
-      joined = connected?
+      joined = call.status == 'completed' && call.verified_agent_join?
       outcome = joined ? 'connected' : 'unconfirmed'
       attributes = { handoff_outcome: outcome }
       attributes[:status] = 'transferred' if call.ai_resultado == 'traspasada'
@@ -37,20 +37,6 @@ class Custom::Voice::AiHandoffFollowUp
   private
 
   attr_reader :call
-
-  # Both provider events have to fall inside this transfer. The conference
-  # broadcast is a whole epoch second. A click or malformed metadata is
-  # insufficient even if the carrier marked the whole call completed.
-  def connected?
-    return false unless call.status == 'completed' && call.accepted_by_agent_id&.positive? && call.started_at
-
-    broadcast = call.accepted_broadcast_at
-    return false unless broadcast.is_a?(Integer) && broadcast.positive?
-
-    first = [call.created_at.to_i, call.meta['queued_at'].to_i].max
-    last = (call.ended_at || call.updated_at).to_i
-    broadcast.between?(first, last) && call.started_at.to_i.between?(first, last)
-  end
 
   # Update the original prompt note if present. Do not assign a paused
   # teammate, reopen a resolved conversation, or imply consent to call.
