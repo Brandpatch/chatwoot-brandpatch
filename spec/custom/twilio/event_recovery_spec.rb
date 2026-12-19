@@ -108,7 +108,9 @@ RSpec.describe Custom::Twilio::EventRecovery do
   end
 
   it 'keeps ambiguous contacts out of customer threads' do
-    create(:contact, account: account, phone_number: contact.phone_number)
+    # The model validates uniqueness, but the database permits historical
+    # duplicates or concurrent inserts that passed validation together.
+    create(:contact, account: account).update_column(:phone_number, contact.phone_number) # rubocop:disable Rails/SkipsModelValidations
     expect(repair.perform[:events].pluck(:action)).to eq([:review_no_thread])
     expect(thread.messages).to be_empty
     recovery = described_class.new(inbox)
