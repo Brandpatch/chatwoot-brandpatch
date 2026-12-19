@@ -24,11 +24,8 @@ module Custom
         Custom::Voice::AiDropReturnJob.schedule(call)
         call.update!(transcript: transcript_text(call, report['transcripcion'])) if report['transcripcion'].present?
         Custom::Voice::AiRecordingJob.perform_later(call.id, report['recordingSid']) if report['recordingSid'].present?
-        # The report can land after ai_return already closed the call, with the
-        # 'resuelta'/'colgo_cliente' distinction the list and the bubble show as
-        # ai_resolved vs. ai_abandoned (COM-1816) — ai_return's own broadcast ran
-        # before this existed, so this is the one that corrects a list already on
-        # screen.
+        # A late report can replace an unconfirmed ending with an explicit
+        # outcome. Refresh the open call list and conversation bubble.
         call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
       end
 

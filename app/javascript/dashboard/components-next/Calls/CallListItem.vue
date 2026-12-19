@@ -94,6 +94,9 @@ const resultLabel = computed(() => {
   if (kind.value === CALL_KIND.AI_ABANDONED) {
     return t('CONVERSATION.VOICE_CALL.AI_CALLER_HUNG_UP');
   }
+  if (kind.value === CALL_KIND.AI_UNCONFIRMED) {
+    return t('CONVERSATION.VOICE_CALL.AI_UNCONFIRMED');
+  }
   if (kind.value === CALL_KIND.AI_RESOLVED) {
     return t('CONVERSATION.VOICE_CALL.AI_RESOLVED');
   }

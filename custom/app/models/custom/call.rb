@@ -107,14 +107,16 @@ module Custom
     scope :by_conference_sid,        ->(sid) { where("meta->>'conference_sid' = ?", sid) }
     scope :by_twilio_conference_sid, ->(sid) { where("meta->>'twilio_conference_sid' = ?", sid) }
 
-    # The SQL twins of the ai_resolved and ai_abandoned branches of kind_for,
-    # for the call list and the reports. An empty result is a resolution there,
-    # so it has to be one here: IS DISTINCT FROM keeps it, where <> would drop
-    # it. A condition on meta['ai'] is NULL on every call that never went to the
-    # AI, so negate one only by id, never inside a NOT.
+    # Keep the filters and the labels in kind_for aligned. A provider can
+    # close the call before the AI report arrives. Silence is not a resolution.
+    AI_RESOLVED_RESULT = 'resuelta'
+    AI_CALLER_HUNG_UP = 'colgo_cliente'
     scope :ai_ended_alone, -> { incoming.where("calls.meta->'ai'->>'status' = 'ended'").where(accepted_by_agent_id: nil) }
-    scope :ai_resolved,    -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' IS DISTINCT FROM ?", AI_CALLER_HUNG_UP) }
+    scope :ai_resolved,    -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' = ?", AI_RESOLVED_RESULT) }
     scope :ai_abandoned,   -> { ai_ended_alone.where("calls.meta->'ai'->>'resultado' = ?", AI_CALLER_HUNG_UP) }
+    scope :ai_unconfirmed, lambda {
+      ai_ended_alone.where("COALESCE(calls.meta->'ai'->>'resultado', '') NOT IN (?)", [AI_RESOLVED_RESULT, AI_CALLER_HUNG_UP])
+    }
 
     def self.find_by_provider_call_id(provider, sid)
       find_by(provider: provider, provider_call_id: sid)
@@ -213,10 +215,8 @@ module Custom
     def ai? = meta['ai'].present?
     def ai_active? = meta.dig('ai', 'status') == 'active'
 
-    # What the AI's own report said happened: 'resuelta', 'traspasada',
-    # 'colgo_cliente' or 'error'. ai_status alone cannot tell 'resuelta' apart
-    # from 'colgo_cliente' — both just end the call ('ended') — so the bubble
-    # and the call list read this to tell "resolved" from "caller hung up".
+    # The report distinguishes confirmed resolution, explicit uncertainty
+    # (sin_confirmar), a caller hang-up, transfer, and error.
     def ai_resultado = meta.dig('ai', 'resultado')
 
     # Only callers who opted into a short wait receive a shorter deadline.
@@ -271,12 +271,6 @@ module Custom
     # a call asks this, so the two have to say the same thing.
     def answered? = accepted_by_agent_id.present? && status != 'rejected' && meta&.dig('ai', 'handoff_outcome') != 'unconfirmed'
 
-    # The one value of meta['ai']['resultado'] that is not a resolution: the
-    # caller hung up while the AI still had the call, before it transferred or
-    # answered anything. Kept apart from 'resuelta' so a dropped call never
-    # counts as one the AI actually solved (COM-1816).
-    AI_CALLER_HUNG_UP = 'colgo_cliente'
-
     # What a call is called once it is over, which is not what the provider
     # called it: 'ongoing', 'incoming', 'outgoing', 'missed', 'no_reply' or
     # 'failed'. Status and direction each answer half the question and neither
@@ -295,15 +289,9 @@ module Custom
     #   terminal from Twilio's own status (it is still routing_deferred), but
     #   it would otherwise fall into the generic 'ongoing' bucket and look no
     #   different from a call ringing for an agent.
-    # - ai_abandoned: an inbound call the AI ended on its own, but only because
-    #   the caller hung up on it (ai_resultado == 'colgo_cliente'), not because
-    #   it resolved or transferred anything. Checked before ai_resolved so a
-    #   dropped call never counts as a resolution.
-    # - ai_resolved: an inbound call the AI ended on its own (meta['ai']['status']
-    #   == 'ended'), with no agent on it, for any other result. A call the AI
-    #   transferred keeps going through the branches below as normal: answered
-    #   becomes 'incoming', and a caller who hangs up waiting after the
-    #   handoff is still a real miss.
+    # - AI-only endings use the reported outcome. Missing, unknown, or
+    #   explicitly unconfirmed results remain unconfirmed. Handoffs still
+    #   use the outcome of the agent leg below.
     # - not terminal yet: it is on the phone right now, whichever way it went.
     # - failed: the call never connected at all, which is its own answer.
     # - no_answer: nobody picked up. Inbound that is the agents' miss; outbound
@@ -326,8 +314,12 @@ module Custom
     def self.kind_for(status:, direction:, accepted_by_agent_id:, ai_status: nil, ai_resultado: nil)
       incoming = direction == 'incoming'
       return 'with_ai' if ai_status == 'active'
-      return 'ai_abandoned' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank? && ai_resultado == AI_CALLER_HUNG_UP
-      return 'ai_resolved' if incoming && ai_status == 'ended' && accepted_by_agent_id.blank?
+      if incoming && ai_status == 'ended' && accepted_by_agent_id.blank?
+        return 'ai_resolved' if ai_resultado == AI_RESOLVED_RESULT
+        return 'ai_abandoned' if ai_resultado == AI_CALLER_HUNG_UP
+
+        return 'ai_unconfirmed'
+      end
       return 'ongoing' unless TERMINAL_STATUSES.include?(status)
       return 'failed' if status == 'failed'
       return incoming ? 'missed' : 'no_reply' if status == 'no_answer'

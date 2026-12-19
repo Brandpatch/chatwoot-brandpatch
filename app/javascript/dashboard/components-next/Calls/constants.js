@@ -15,6 +15,7 @@ export const CALL_KIND = {
   FAILED: 'failed',
   WITH_AI: 'with_ai',
   AI_RESOLVED: 'ai_resolved',
+  AI_UNCONFIRMED: 'ai_unconfirmed',
   AI_ABANDONED: 'ai_abandoned',
 };
 
@@ -38,6 +39,7 @@ export const CALL_ACTIVITY_PARAMS = {
   // attended — neither chip recomputes Custom::Call.kind_for on its own.
   with_ai: { ai_status: CALL_KIND.WITH_AI },
   ai_resolved: { ai_status: CALL_KIND.AI_RESOLVED },
+  ai_unconfirmed: { ai_status: CALL_KIND.AI_UNCONFIRMED },
   ai_handed_off: { ai_status: 'ai_handed_off' },
   ai_abandoned: { ai_status: CALL_KIND.AI_ABANDONED },
 };

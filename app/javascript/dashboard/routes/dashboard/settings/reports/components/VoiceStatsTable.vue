@@ -89,6 +89,7 @@ const SECTION_COLUMNS = {
       ['avgTimeToAnswer', 'TIME_TO_ANSWER', 'seconds'],
       ['callMinutes', 'MINUTES', 'minutes'],
       ['aiResolvedCalls', 'AI_RESOLVED', 'count'],
+      ['aiUnconfirmedCalls', 'AI_UNCONFIRMED', 'count'],
       ['aiHandedOffCalls', 'AI_HANDED_OFF', 'count'],
       ['aiAbandonedCalls', 'AI_ABANDONED', 'count'],
       ['aiResolutionRate', 'AI_RESOLUTION_RATE', 'percent'],
