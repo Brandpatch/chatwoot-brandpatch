@@ -2,6 +2,7 @@
 
 import concurrent.futures
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 import shutil
 import signal
@@ -47,6 +48,10 @@ class ReloadTest(unittest.TestCase):
             Path(directory, 'logs').mkdir()
             site = Path(directory, 'nginx.conf')
 
+            # Exercise the 64K site setting on the Ubuntu runner. Nginx
+            # requires at least eight pages on large-page machines.
+            zone_kb = max(64, 16 * os.sysconf('SC_PAGE_SIZE') // 1024)
+
             def configure(upstream):
                 staged = Path(directory, 'candidate')
                 staged.write_text(f'''pid logs/nginx.pid;
@@ -60,7 +65,7 @@ http {{
   uwsgi_temp_path uwsgi;
   scgi_temp_path scgi;
   upstream backend {{
-    zone upstreams 256K;
+    zone upstreams {zone_kb}K;
     server 127.0.0.1:{upstream};
     keepalive 32;
   }}
