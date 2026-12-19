@@ -8,12 +8,12 @@ describe Twilio::DeliveryStatusService do
   end
   let!(:contact) { create(:contact, account: account, phone_number: '+12345') }
   let(:contact_inbox) { create(:contact_inbox, source_id: '+12345', contact: contact, inbox: twilio_channel.inbox) }
-  let!(:conversation) { create(:conversation, contact: contact, inbox: twilio_channel.inbox, contact_inbox: contact_inbox) }
+  let!(:conversation) { create(:conversation, account: account, contact: contact, inbox: twilio_channel.inbox, contact_inbox: contact_inbox) }
 
   describe '#perform' do
     context 'when message delivery status is fired' do
       before do
-        create(:message, account: account, inbox: twilio_channel.inbox, conversation: conversation, status: :sent,
+        create(:message, account: account, inbox: twilio_channel.inbox, conversation: conversation, status: :sent, message_type: :outgoing,
                          source_id: 'SMd560ac79e4a4d36b3ce59f1f50471986')
       end
 

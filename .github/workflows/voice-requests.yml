@@ -5,6 +5,13 @@ on:
     paths:
       - '.github/workflows/voice-requests.yml'
       - 'custom/app/**/voice/**'
+      - 'custom/app/jobs/custom/twilio/**'
+      - 'custom/app/services/custom/twilio/**'
+      - 'app/services/twilio/**'
+      - 'app/services/whatsapp/identifier_sync_service.rb'
+      - 'spec/custom/twilio/**'
+      - 'spec/services/twilio/**'
+      - 'config/schedule.yml'
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'
@@ -46,3 +53,8 @@ jobs:
         run: bundle exec rails db:create db:schema:load db:migrate
       - name: Exercise handoff, agent leg and callback requests
         run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb --format documentation
+      - name: Exercise Twilio live intake and missed event recovery
+        run: >-
+          bundle exec rspec spec/custom/twilio spec/configs/schedule_spec.rb
+          spec/services/twilio/incoming_message_service_spec.rb
+          spec/services/twilio/delivery_status_service_spec.rb
