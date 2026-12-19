@@ -140,6 +140,43 @@ class RolloutTest(unittest.TestCase):
     def deploy(self, version='123-1'):
         release.deploy('example.test', 'docker-compose.yaml', 'registry@digest', SHA, version)
 
+    def test_first_unhealthy_incumbent_probe_retries_once_per_endpoint(self):
+        probes = []
+        real_probe = release.probe
+
+        def transient(host, port=None):
+            probes.append((port, self.elapsed))
+            if len(probes) in (1, 3):
+                return None
+            return real_probe(host, port)
+
+        with patch.object(release, 'probe', transient):
+            self.deploy()
+        self.assertEqual(probes[:4], [(3000, 0), (3000, 2), (None, 2), (None, 4)])
+        self.assertEqual(self.running, {'rails_green', 'sidekiq_green'})
+
+    def test_unhealthy_or_mismatched_incumbent_aborts_before_migration(self):
+        for readings in ([None, None], ['legacy', None, None], ['legacy', SHA], ['legacy', None, SHA]):
+            with self.subTest(readings=readings), patch.object(release, 'probe', side_effect=readings) as probe:
+                with self.assertRaisesRegex(RuntimeError, 'healthy incumbent'):
+                    self.deploy()
+                self.assertEqual(probe.call_count, len(readings))
+                self.assertEqual(self.events, [])
+                self.assertEqual(self.site.read_text(), SITE)
+                self.assertEqual(self.running, {'rails', 'sidekiq'})
+
+    def test_one_unhealthy_live_probe_still_rolls_back(self):
+        real_probe = release.probe
+
+        def transient(host, port=None):
+            result = real_probe(host, port)
+            return None if port is None and self.live == 3001 and self.hits == 3 else result
+
+        with patch.object(release, 'probe', transient), self.assertRaisesRegex(RuntimeError, 'during drain'):
+            self.deploy()
+        self.assertEqual(self.live, 3000)
+        self.assertEqual(self.running, {'rails', 'sidekiq'})
+
     def test_consecutive_deploys_even_with_same_commit(self):
         self.deploy()
         self.assertEqual(self.live, 3001)

@@ -32,6 +32,11 @@ entorno puede desplegar. El host también toma un bloqueo exclusivo.
 1. El runner sube archivos a `~/chatwoot/releases/<run_id>-<intento>`. Cada
    versión conserva sus propios archivos de marca. El script usa credenciales
    temporales de GHCR y verifica el SHA de la imagen antes de migrar.
+   Al inicio comprueba la versión activa por el puerto local y por HTTPS.
+   Si una ruta no responde o devuelve un estado de salud fallido, la prueba
+   se repite una sola vez tras dos segundos. Si vuelve a fallar o las
+   versiones difieren, el despliegue se detiene antes de migrar. Durante
+   los 90 segundos de observación, una sola falla activa la reversión.
 2. Las migraciones corren en un proceso temporal mientras la versión actual
    atiende tráfico. Solo se crean servicios de aplicación con `--no-deps`.
    El nuevo Rails debe responder a `/api` con HTTP 200, `data_services` y

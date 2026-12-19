@@ -87,6 +87,17 @@ def probe(host, port=None):
         return None
 
 
+def probe_incumbent(host, port=None):
+    # Retry only an unhealthy preflight. A healthy response identifies the
+    # release immediately, even when it disagrees with the other endpoint.
+    result = probe(host, port)
+    if result is not None:
+        return result
+    print(f'Incumbent {port or "HTTPS"} probe unhealthy. Retrying once in 2 seconds.')
+    time.sleep(2)
+    return probe(host, port)
+
+
 def worker_check(container, mode):
     run('docker', 'exec', '-i', container, 'bundle', 'exec', 'ruby', '-', mode, stdin=HEARTBEAT, timeout=150)
 
@@ -129,9 +140,9 @@ def deploy(host, manifest, image, commit, release):
         return container
 
     print(f'Checking incumbent on {active} and preparing {target}')
-    previous = probe(host, active)
+    previous = probe_incumbent(host, active)
     incumbent, consumer = running(old_web), running(old_worker)
-    if not previous or probe(host) != previous or running(web) or running(worker):
+    if not previous or probe_incumbent(host) != previous or running(web) or running(worker):
         raise RuntimeError('Expected a healthy incumbent and idle alternate slot')
     if not all(re.fullmatch('[a-f0-9]{12,64}', cid) for cid in (incumbent, consumer)):
         raise RuntimeError('Expected a single active Rails and Sidekiq container')
