@@ -99,7 +99,8 @@ def probe_incumbent(host, port=None):
 
 
 def worker_check(container, mode):
-    run('docker', 'exec', '-i', container, 'bundle', 'exec', 'ruby', '-', mode, stdin=HEARTBEAT, timeout=150)
+    run('docker', 'exec', '-i', container, 'bundle', 'exec', 'ruby', '-', mode,
+        stdin=HEARTBEAT, timeout=90 if mode == 'window' else 150)
 
 
 def stop(container):
@@ -159,17 +160,27 @@ def deploy(host, manifest, image, commit, release):
         candidate = create(web, '-d')
         wait_for(lambda: probe(host, target) == expected, 180, 'new Rails, Postgres and Redis')
         replacement = create(worker, '--no-start')
+        print('Waiting for a safe worker handoff while the incumbent continues serving')
+        waiting = time.monotonic()
+        worker_check(consumer, 'window')
+        print(f'Worker handoff window found after {time.monotonic() - waiting:.1f}s')
+        # The worker check can wait for traffic. Verify both web paths again
+        # before interrupting job intake, without retrying a failed probe.
         if probe(host, target) != expected or probe(host) != previous:
             raise RuntimeError('Application failed readiness before worker handoff')
 
         print('Draining existing Sidekiq before starting its replacement')
+        cutover = time.monotonic()
         handoff = True
         run('docker', 'kill', '--signal=TSTP', consumer)
         worker_check(consumer, 'drained')
+        print(f'Sidekiq drained at TSTP+{time.monotonic() - cutover:.1f}s')
         stop(consumer)
+        print(f'Sidekiq stopped at TSTP+{time.monotonic() - cutover:.1f}s')
         starting = True
         run('docker', 'start', replacement)
         worker_check(replacement, 'ready')
+        print(f'Replacement heartbeat verified at TSTP+{time.monotonic() - cutover:.1f}s')
         if probe(host, target) != expected:
             raise RuntimeError('New Rails failed readiness before reload')
 

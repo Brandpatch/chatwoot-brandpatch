@@ -37,7 +37,7 @@ class RolloutTest(unittest.TestCase):
         stack.enter_context(patch.object(release, 'SITE', link))
         stack.enter_context(patch.object(release, 'run', self.run_command))
         stack.enter_context(patch.dict(os.environ))
-        stack.enter_context(redirect_stdout(StringIO()))
+        self.log = stack.enter_context(redirect_stdout(StringIO()))
         self.elapsed = 0
         stack.enter_context(patch.object(release.time, 'sleep', self.sleep))
         stack.enter_context(patch.object(release.time, 'monotonic', lambda: self.elapsed))
@@ -125,11 +125,26 @@ class RolloutTest(unittest.TestCase):
         self.events.append((action, service))
         if action == 'exec':
             self.assertIn(service, self.running)
+            self.events.append((args[-1], service))
+            if args[-1] == 'window':
+                self.assertEqual(kwargs['timeout'], 90)
+                self.assertEqual(service, release.SLOTS[self.live][1])
+                self.assertNotIn(('kill', service), self.events)
+                self.sleep(20)
+                if self.fault == 'window':
+                    raise subprocess.TimeoutExpired(args, 90)
+                if self.fault == 'lost-web':
+                    self.revisions[3001] = 'wrong'
+            if args[-1] == 'drained':
+                self.sleep(5)
+            if args[-1] == 'ready':
+                self.sleep(4)
             if (self.fault == 'drain' and args[-1] == 'drained') or (self.fault == 'worker' and service == 'sidekiq_green'):
                 raise RuntimeError('worker check failed')
         elif action == 'stop':
             self.assertNotEqual(service, release.SLOTS[self.live][0], 'stopped the active web')
             self.running.discard(service)
+            self.sleep(2)
         elif action in ('start', 'restart'):
             self.running.add(service)
             self.assertFalse({'sidekiq', 'sidekiq_green'} <= self.running, 'two active workers')
@@ -187,6 +202,28 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual(self.running, {'rails', 'sidekiq'})
         self.assertEqual(self.live, 3000)
         self.assertEqual(self.site.read_text(), SITE)
+
+    def test_bounded_window_before_signal_and_timings(self):
+        self.deploy()
+        self.assertLess(self.events.index(('window', 'sidekiq')), self.events.index(('kill', 'sidekiq')))
+        log = self.log.getvalue()
+        self.assertIn('window found after 20.0s', log)
+        self.assertIn('drained at TSTP+5.0s', log)
+        self.assertIn('stopped at TSTP+7.0s', log)
+        self.assertIn('heartbeat verified at TSTP+11.0s', log)
+
+    def test_timeout_or_health_drift_during_window_does_not_interrupt_worker(self):
+        for fault, exception in [('window', subprocess.TimeoutExpired), ('lost-web', RuntimeError)]:
+            with self.subTest(fault=fault):
+                self.fault = fault
+                self.events.clear()
+                with self.assertRaises(exception):
+                    self.deploy()
+                self.assertIn(('window', 'sidekiq'), self.events)
+                self.assertNotIn(('kill', 'sidekiq'), self.events)
+                self.assertNotIn(('restart', 'sidekiq'), self.events)
+                self.assertEqual(self.running, {'rails', 'sidekiq'})
+                self.assertEqual(self.site.read_text(), SITE)
 
     def test_faults_leave_the_previous_release_serving(self):
         for fault in ('image', 'migration', 'partial', 'boot', 'redis', 'postgres', 'wrong-release',

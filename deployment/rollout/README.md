@@ -41,15 +41,41 @@ entorno puede desplegar. El host también toma un bloqueo exclusivo.
    atiende tráfico. Solo se crean servicios de aplicación con `--no-deps`.
    El nuevo Rails debe responder a `/api` con HTTP 200, `data_services` y
    `queue_services` en `ok`, y `X-Chatwoot-Release` con el SHA y el intento.
-3. Sidekiq recibe TSTP. Se espera una señal reciente en Redis con el proceso
+3. Antes de pausar Sidekiq se espera una señal nueva del consumidor activo,
+   con todas sus colas. Durante 20 segundos se prefiere que esté libre,
+   sin llamadas ni trabajos pendientes en `critical`, `high`, `medium`,
+   `default` y `low`. Después se admite tráfico estable con al menos un
+   hilo libre, un total pendiente como máximo igual a la concurrencia y
+   hasta dos segundos de espera por cola. Se comprueban ambos Rails de nuevo.
+4. Sidekiq recibe TSTP. Se espera una señal reciente en Redis con el proceso
    en pausa y cero trabajos activos. Luego arranca el reemplazo. Se comprueba
    su señal y la lista de colas. Durante el relevo los trabajos esperan en
    Redis. Un trabajo que exceda el tiempo de espera puede reintentarse.
-4. El script cambia únicamente el puerto del backend mediante un reemplazo
+5. El script cambia únicamente el puerto del backend mediante un reemplazo
    atómico, ejecuta `nginx -t` y recarga. Comprueba por HTTPS local el
    certificado y la versión en servicio durante al menos 90 segundos.
    El par anterior queda detenido hasta el próximo despliegue. Las conexiones
    largas, incluidos WebSockets, pueden necesitar reconectarse al retirarlo.
+
+### Llamadas y carga del consumidor
+
+Con cada señal nueva, una consulta agregada de solo lectura usa la conexión
+Postgres del contenedor (`DATABASE_URL` o `POSTGRES_*`) sin iniciar Rails.
+Se aplaza el relevo si alguna llamada de la instalación sigue en `ringing`
+con actividad en los últimos 15 minutos o en `in_progress` con actividad
+en los últimos 45 segundos. Se prefiere esperar a que terminen también las
+llamadas largas, aunque pasados 20 segundos se permite continuar con ellas.
+Es una muestra. Puede entrar una llamada después y retrasarse un trabajo
+de voz durante el relevo.
+
+Si en 75 segundos no hay una ventana segura o falla la consulta, se cancela
+el relevo antes de TSTP. El límite externo de la comprobación es de 90 segundos.
+El consumidor actual sigue atendiendo y las migraciones ya aplicadas persisten.
+Verificar las líneas `Cutover check` en `operations.log` y reintentar en
+un periodo tranquilo. En `rollout.log`, los tiempos desde TSTP hasta el
+drenaje, la parada y la señal del reemplazo permiten comparar entregas.
+La última señal da una cota superior para la pausa de consumo. La reversión
+no espera una ventana de tráfico.
 
 ## Comprobar el resultado
 
@@ -106,6 +132,7 @@ el uso de disco y retirar solo versiones sin contenedores ni montajes.
 ## Pruebas locales
 
 Desde la raíz ejecutar `python3 -B -m unittest discover -s deployment/rollout -v`.
-Las pruebas simulan Docker y fallas de migración, dependencias, identidad,
+Las pruebas usan Ruby para simular señales, carga de colas y llamadas.
+También simulan Docker y fallas de migración, dependencias, identidad,
 worker y proxy. Con `nginx` en PATH también prueban dos recargas locales
 con una petición en curso. Ninguna prueba necesita acceso al servidor.
