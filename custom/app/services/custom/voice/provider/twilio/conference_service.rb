@@ -24,13 +24,25 @@ module Custom
             return if call.conference_sid.blank?
 
             client = call.inbox.channel.client
-            client
-              .conferences
-              .list(friendly_name: call.conference_sid, status: 'in-progress')
-              .each { |conf| client.conferences(conf.sid).update(status: 'completed') }
+            active_conferences(client).each { |conference| complete_conference(client, conference.sid) }
           end
 
           private
+
+          def active_conferences(client)
+            client.conferences.list(friendly_name: call.conference_sid, status: 'in-progress')
+          end
+
+          def complete_conference(client, sid)
+            client.conferences(sid).update(status: 'completed')
+          rescue ::Twilio::REST::RestError => e
+            # The caller can leave between the list and update. Confirm
+            # teardown independently before acknowledging a missing resource.
+            raise unless e.status_code.to_i == 404 && e.code.to_s == '20404' && call.terminal?
+            raise unless active_conferences(client).empty?
+
+            Rails.logger.info("VOICE_CONFERENCE_ALREADY_ENDED call=#{call.id}")
+          end
 
           # An outbound leg the callee has not picked up yet rings outside the
           # conference, so completing the conference leaves their phone ringing.

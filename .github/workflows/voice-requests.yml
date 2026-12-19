@@ -8,6 +8,7 @@ on:
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'
+      - 'spec/custom/voice/conference_service_spec.rb'
       - 'db/migrate/*call*'
 permissions:
   contents: read
@@ -45,4 +46,4 @@ jobs:
       - name: Prepare isolated test database
         run: bundle exec rails db:create db:schema:load db:migrate
       - name: Exercise handoff, agent leg and callback requests
-        run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb --format documentation
+        run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb spec/custom/voice/conference_service_spec.rb --format documentation
