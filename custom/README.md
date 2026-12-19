@@ -232,8 +232,8 @@ Account.find(ID).disable_features!('custom_roles_brandpatch')
 
 ### Comandos útiles (SSH)
 
-Todos se corren por SSH contra la instancia con:
-`docker exec -it chatwoot-rails-1 bundle exec rails runner "..."`.
+Consulta [el puerto en servicio](../deployment/rollout/README.md#comprobar-el-resultado) y ejecuta
+`docker exec -it <contenedor-rails-activo> bundle exec rails runner "..."`.
 
 **Confirmar que todo el mecanismo base está bien cableado:**
 ```ruby
@@ -356,8 +356,8 @@ cuentas `custom_sla` vía el initializer `01_sla_controller_patches.rb`.
 
 ### Comandos útiles (SSH)
 
-Todos se corren contra la instancia con:
-`docker compose exec rails bundle exec rails runner "..."`.
+Consulta [el puerto en servicio](../deployment/rollout/README.md#comprobar-el-resultado) y ejecuta
+`docker exec -it <contenedor-rails-activo> bundle exec rails runner "..."`.
 
 **Confirmar el flag para una cuenta:**
 ```ruby
@@ -1196,7 +1196,8 @@ trampas que conviene no repetir.
 
 ### Comandos útiles (SSH)
 
-Todos con `docker compose exec rails bundle exec rails runner "..."`.
+Consulta [el puerto en servicio](../deployment/rollout/README.md#comprobar-el-resultado) y ejecuta
+`docker exec -it <contenedor-rails-activo> bundle exec rails runner "..."`.
 
 **Estado del flag en una cuenta:**
 ```ruby

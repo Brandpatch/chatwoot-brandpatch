@@ -176,21 +176,30 @@ def deploy(host, manifest, image, commit, release):
             raise RuntimeError('Live release failed final verification')
     except BaseException:
         print('Release failed. Restoring the incumbent.')
-        if switching:
-            if site.read_text() == changed:
-                switch(site, changed, original)
-            elif site.read_text() != original:
-                raise RuntimeError('Unexpected Nginx edit. Preserving both slots for manual recovery.')
-        if starting:
-            stop(replacement)
-        if handoff:
-            run('docker', 'update', '--restart=always', consumer)
-            run('docker', 'restart', '--time', '75', consumer, timeout=90)
-            worker_check(consumer, 'ready')
-        if candidate:
+        # A failed proxy rollback must not strand the only worker in quiet
+        # mode. Leave both web processes running if proxy ownership is unclear.
+        try:
             if switching:
-                wait_for(lambda: probe(host) == previous, 30, 'previous HTTPS release')
+                if site.read_text() == changed:
+                    switch(site, changed, original)
+                elif site.read_text() != original:
+                    raise RuntimeError('Unexpected Nginx edit. Preserving both slots for manual recovery.')
+        finally:
+            if starting:
+                stop(replacement)
+            if handoff:
+                run('docker', 'update', '--restart=always', consumer)
+                run('docker', 'restart', '--time', '75', consumer, timeout=90)
+                worker_check(consumer, 'ready')
+        # Compose can report failure after starting the web container. It was
+        # idle at preflight, so recover its ID within this project's slot.
+        candidate = candidate or running(web)
+        if candidate:
+            wait_for(lambda: probe(host) == previous, 30, 'previous HTTPS release')
+            if switching:
                 time.sleep(90)
+            if site.read_text() != original or probe(host) != previous:
+                raise RuntimeError('Cannot verify proxy rollback. Preserving both web slots.')
             stop(candidate)
         raise
 

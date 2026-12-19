@@ -62,7 +62,7 @@ class RolloutTest(unittest.TestCase):
             header = '' if value == 'legacy' else f'X-Chatwoot-Release: {value}\n'
             body = '{"queue_services":"ok", "data_services":"ok"}'
             if port == 3001:
-                if self.fault == 'redis' or (self.fault == 'late' and self.hits > 2):
+                if self.fault == 'redis' or (self.fault in ('late', 'rollback') and self.hits > 2):
                     body = body.replace('ok', 'failing', 1)
                 elif self.fault == 'postgres':
                     body = body.replace('data_services":"ok', 'data_services":"failing')
@@ -82,6 +82,8 @@ class RolloutTest(unittest.TestCase):
             if command == 'systemctl':
                 target = release.upstream(self.site.read_text())
                 self.events.append(('switch', target))
+                if target == 3000 and self.fault == 'rollback':
+                    raise RuntimeError('proxy rollback failed')
                 if target == 3001:
                     if self.fault == 'reload':
                         raise RuntimeError('reload failed')
@@ -111,6 +113,8 @@ class RolloutTest(unittest.TestCase):
                 if service.startswith('rails'):
                     self.running.add(service)
                     port = 3001 if service == 'rails_green' else 3000
+                    if self.fault == 'partial':
+                        raise RuntimeError('Compose interrupted after startup')
                     self.revisions[port] = SHA + '/' + os.environ['CHATWOOT_RELEASE']
                 else:
                     self.assertIn('--no-start', args)
@@ -148,7 +152,7 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual(self.site.read_text(), SITE)
 
     def test_faults_leave_the_previous_release_serving(self):
-        for fault in ('image', 'migration', 'boot', 'redis', 'postgres', 'wrong-release',
+        for fault in ('image', 'migration', 'partial', 'boot', 'redis', 'postgres', 'wrong-release',
                       'drain', 'worker', 'reload', 'stale', 'late'):
             with self.subTest(fault=fault):
                 self.fault = fault
@@ -159,10 +163,18 @@ class RolloutTest(unittest.TestCase):
                 self.assertEqual(self.site.read_text(), SITE)
                 self.assertEqual(self.running, {'rails', 'sidekiq'})
                 self.assertEqual(self.live, 3000)
-                if fault in ('image', 'migration', 'boot', 'redis', 'postgres', 'wrong-release'):
+                if fault in ('image', 'migration', 'partial', 'boot', 'redis', 'postgres', 'wrong-release'):
                     self.assertNotIn(('kill', 'sidekiq'), self.events)
                 if fault in ('reload', 'stale', 'late'):
                     self.assertIn(('switch', 3000), self.events)
+
+    def test_failed_proxy_rollback_still_recovers_worker_and_keeps_both_web_slots(self):
+        self.fault = 'rollback'
+        with self.assertRaisesRegex(RuntimeError, 'proxy rollback failed'):
+            self.deploy()
+        self.assertEqual(self.running, {'rails', 'rails_green', 'sidekiq'})
+        self.assertEqual(self.live, 3001)
+        self.assertIn(('restart', 'sidekiq'), self.events)
 
     def test_refuses_configuration_drift(self):
         self.site.write_text(SITE.replace('keepalive 32;', 'server 127.0.0.1:3001;'))

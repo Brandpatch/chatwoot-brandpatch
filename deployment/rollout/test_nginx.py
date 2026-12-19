@@ -49,9 +49,16 @@ class ReloadTest(unittest.TestCase):
 
             def configure(upstream):
                 staged = Path(directory, 'candidate')
-                staged.write_text(f'''events {{}}
+                staged.write_text(f'''pid logs/nginx.pid;
+error_log logs/error.log;
+events {{}}
 http {{
   access_log off;
+  client_body_temp_path client_body;
+  proxy_temp_path proxy;
+  fastcgi_temp_path fastcgi;
+  uwsgi_temp_path uwsgi;
+  scgi_temp_path scgi;
   upstream backend {{
     zone upstreams 256K;
     server 127.0.0.1:{upstream};
@@ -77,7 +84,7 @@ http {{
                     return False
 
             configure(blue)
-            proc = subprocess.Popen(['nginx', '-p', directory, '-c', str(site), '-g', 'daemon off;'])
+            proc = subprocess.Popen(['nginx', '-e', 'stderr', '-p', directory, '-c', str(site), '-g', 'daemon off;'])
             try:
                 release.wait_for(serving, 5, 'local nginx')
                 with concurrent.futures.ThreadPoolExecutor() as pool:

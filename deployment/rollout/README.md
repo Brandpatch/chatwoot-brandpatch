@@ -79,8 +79,11 @@ el uso de disco y retirar solo versiones sin contenedores ni montajes.
 - Para revertir una entrega ya terminada, revertir el commit por PR y volver
   a desplegar. Si el host requiere recuperación urgente, tomar el bloqueo con
   `flock -n ~/chatwoot/.rollout.lock bash` y confirmar que se obtuvo la shell.
-  Identificar el par previo por SHA e imagen usando `docker inspect`. Arrancar
-  su Rails con `docker start` y validar `/api` en su puerto con cabeceras
+  Identificar el par previo por SHA e imagen usando `docker inspect`. Restaurar
+  `docker update --restart=always <rails-anterior>` y ejecutar
+  `docker start <rails-anterior>`. Verificar que
+  `docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' <rails-anterior>`
+  devuelva `always`. Validar `/api` en su puerto con cabeceras
   `Host: <dominio>` y `X-Forwarded-Proto: https`. La primera versión previa
   puede carecer de la cabecera de entrega.
 - En esa shell, detener la admisión de trabajos con
