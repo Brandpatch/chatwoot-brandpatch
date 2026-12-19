@@ -168,6 +168,7 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
       Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
       Custom::Voice::AiDropReturnJob.perform_now(call.id)
       expect(call.reload.meta.dig('ai', 'handoff_outcome')).to eq('unconfirmed')
+      expect(call.push_event_data).not_to have_key(:ai_handoff_joined)
       expect(call).not_to be_answered
     end
   end
@@ -189,11 +190,15 @@ RSpec.describe 'Custom Twilio AI handoff', type: :request do
   it 'leaves an ordinary live call untouched and credits a late human join' do
     post connect, params: payload
     travel 16.seconds
-    call.reload.update!(accepted_by_agent_id: agent.id, accepted_broadcast_at: Time.current.to_i, started_at: Time.current, status: 'in_progress')
+    call.reload.update!(accepted_by_agent_id: agent.id, started_at: Time.current, status: 'in_progress', conversation_created: true)
+    expect(call.push_event_data).not_to have_key(:ai_handoff_joined)
+    call.update!(accepted_broadcast_at: Time.current.to_i)
+    expect(call.push_event_data).to include(accepted_by_agent_id: agent.id, ai_handoff_joined: true, ai_handoff_first_call: true)
     travel 50.seconds
     Custom::Voice::CallRingTimeoutJob.perform_now(call.id, agent.id)
     expect(call.reload).to be_in_progress
     Custom::Voice::CallStatus::Manager.new(call: call).process_status_update('completed')
+    expect(call.reload.push_event_data).to include(ai_handoff_joined: true)
     expect { Custom::Voice::AiDropReturnJob.perform_now(call.id) }.not_to change { conversation.messages.where(private: true).count }
     expect(call.reload.meta['ai']).to include('handoff_outcome' => 'connected', 'handoff_wait_seconds' => 16)
     expect(call).to be_answered

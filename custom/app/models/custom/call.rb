@@ -271,6 +271,20 @@ module Custom
     # a call asks this, so the two have to say the same thing.
     def answered? = accepted_by_agent_id.present? && status != 'rejected' && meta&.dig('ai', 'handoff_outcome') != 'unconfirmed'
 
+    # Both provider events must fall inside the transfer. The dashboard
+    # needs this before close, even while the call is still in progress.
+    # The delayed follow-up still requires a completed call.
+    def verified_agent_join?
+      return false unless accepted_by_agent_id&.positive? && started_at
+
+      broadcast = accepted_broadcast_at
+      return false unless broadcast.is_a?(Integer) && broadcast.positive?
+
+      first = [created_at.to_i, meta['queued_at'].to_i].max
+      last = (ended_at || updated_at).to_i
+      broadcast.between?(first, last) && started_at.to_i.between?(first, last)
+    end
+
     # What a call is called once it is over, which is not what the provider
     # called it: 'ongoing', 'incoming', 'outgoing', 'missed', 'no_reply' or
     # 'failed'. Status and direction each answer half the question and neither
@@ -394,7 +408,7 @@ module Custom
     end
 
     def push_event_data
-      {
+      data = {
         id: id,
         provider_call_id: provider_call_id,
         provider: provider,
@@ -424,6 +438,13 @@ module Custom
         ai_resultado: ai_resultado,
         transcript: transcript
       }
+      if incoming? && twilio? && ai_resultado == 'traspasada' && answered? && (in_progress? || status == 'completed') && verified_agent_join?
+        data[:ai_handoff_joined] = true
+        # The conversation.created event lacks the call count supplied by
+        # the dashboard list. Never infer a new conversation from its inbox.
+        data[:ai_handoff_first_call] = true if conversation_created == true
+      end
+      data
     end
   end
 end
