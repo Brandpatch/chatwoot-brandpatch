@@ -8,6 +8,7 @@ on:
       - 'custom/app/jobs/custom/twilio/**'
       - 'custom/app/services/custom/twilio/**'
       - 'app/services/twilio/**'
+      - 'app/services/whatsapp/identifier_sync_service.rb'
       - 'spec/custom/twilio/**'
       - 'spec/services/twilio/**'
       - 'config/schedule.yml'

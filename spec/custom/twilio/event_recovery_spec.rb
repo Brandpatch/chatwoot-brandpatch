@@ -62,6 +62,23 @@ RSpec.describe Custom::Twilio::EventRecovery do
     expect { Twilio::IncomingMessageService.new(params: params).perform }.not_to change(Message, :count)
   end
 
+  it 'keeps the live message transaction usable when another SID has just registered the same WhatsApp alias' do
+    source = 'whatsapp:IN.2081978709342942'
+    create(:contact_inbox, inbox: inbox, contact: contact, source_id: source)
+    # Simulate a stale pre-insert check. Exercise a real unique violation
+    # because stubbing RecordNotUnique would not abort the SQL transaction.
+    allow(link.inbox.contact_inboxes).to receive(:exists?).and_call_original
+    allow(link.inbox.contact_inboxes).to receive(:exists?).with(source_id: source).and_return(false)
+
+    Twilio::MessageLock.synchronize(inbox, sid) do
+      Whatsapp::IdentifierSyncService.new(contact_inbox: link, contact: contact).perform(source_ids: [source])
+      create(:message, account: account, inbox: inbox, conversation: thread, sender: contact, source_id: sid)
+    end
+
+    expect(thread.messages.sole.source_id).to eq(sid)
+    expect(inbox.contact_inboxes.where(source_id: source).sole.contact).to eq(contact)
+  end
+
   it 'does not recover messages or receipts routed to a configured messaging service' do
     service = create(:channel_twilio_sms, :whatsapp, account: account, account_sid: channel.account_sid)
     routed = payload.merge('messaging_service_sid' => service.messaging_service_sid)
