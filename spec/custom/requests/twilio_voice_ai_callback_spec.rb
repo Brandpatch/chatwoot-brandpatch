@@ -91,6 +91,7 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
 
     before do
       create(:inbox_member, inbox: channel.inbox, user: agent)
+      allow(OnlineStatusTracker).to receive(:get_available_users).and_return({})
       allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return(agent.id.to_s => 'online')
       source.update!(created_at: 90.seconds.ago, meta: source.meta.merge('queued_at' => source.ended_at - 37))
       source.merge_ai!(status: 'transferred', resultado: 'traspasada', return_review: nil)
