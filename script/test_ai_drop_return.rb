@@ -88,6 +88,8 @@ module Custom
     def update!(**attrs) = attrs.each { |key, value| self[key] = value }
     def terminal? = %w[completed no_answer failed].include?(status)
     def ringing? = status == 'ringing'
+    def merge_ai!(attributes) = meta.fetch('ai').merge!(attributes.transform_keys(&:to_s))
+    def verified_agent_join? = joined
     def ai_status = meta.dig('ai', 'status')
     def ai_resultado = meta.dig('ai', 'resultado')
     def voice_call_event_payload(_event, **attrs) = self.notification = attrs
@@ -102,6 +104,7 @@ module Custom
     class CallRouter
       DialerUnavailable = Class.new(StandardError)
       def initialize(inbox:) = @inbox = inbox
+      def follow_up_agent = @inbox.follow_up_agent
       def reserve_for_dialer!
         raise DialerUnavailable if @inbox.unavailable
 
@@ -180,6 +183,23 @@ class ReportingEvent
   def self.exists?(**) = Custom::Call.rows.first.resolved
 end
 
+module Conversations
+  class AssignmentService
+    def initialize(conversation:, assignee_id:)
+      @conversation = conversation
+      @assignee_id = assignee_id
+    end
+
+    def perform
+      raise IOError if @conversation.assignment_failed
+
+      @conversation.assignments << @assignee_id
+      @conversation.assignee_id = @assignee_id
+      OpenStruct.new(id: @assignee_id)
+    end
+  end
+end
+
 module Messages
   class MessageBuilder
     def initialize(_, conversation, attrs)
@@ -189,7 +209,10 @@ module Messages
       @content = attrs[:content]
     end
 
-    def perform = @conversation.notes << @content
+    def perform
+      @conversation.notes << @content
+      OpenStruct.new(id: @conversation.notes.length)
+    end
   end
 end
 
@@ -199,6 +222,8 @@ end
 
 require_relative '../custom/app/jobs/custom/voice/ai_drop_return_job'
 require_relative '../custom/app/services/custom/voice/ai_drop_return'
+require_relative '../custom/app/services/custom/voice/ai_handoff_follow_up'
+require_relative '../custom/app/services/custom/voice/ai_handoff_recovery'
 require_relative '../custom/app/services/custom/voice/dialer_call_builder'
 require_relative '../custom/app/services/custom/voice/dialer_customer_leg'
 require_relative '../custom/app/services/custom/voice/caller_presence'
@@ -220,7 +245,8 @@ class AiDropReturnTest < Minitest::Test
     @channel.client = client
     @inbox = OpenStruct.new(id: 3, account_id: 9, channel: @channel, channel_type: 'Channel::TwilioSms')
     @thread = OpenStruct.new(id: 4, contact_id: 5, account_id: 9, inbox_id: 3, open?: true,
-                             contact_inbox: OpenStruct.new(source_id: Number), notes: [])
+                             contact_inbox: OpenStruct.new(source_id: Number), notes: [], assignments: [])
+    @thread.define_singleton_method(:with_lock) { |&block| block.call }
     @contact = OpenStruct.new(id: 5, phone_number: Number, account_id: 9, conversations: OpenStruct.new, custom_attributes: {})
     Contact.rows = Rows.new([@contact])
     @contact.conversations.define_singleton_method(:select) { |_| [4, 40] }
@@ -467,14 +493,28 @@ class AiDropReturnTest < Minitest::Test
     refute outbound.closed
   end
 
-  def test_unstaffed_transfer_without_permission_only_leaves_a_private_note
+  def run_review
+    Custom::Voice::AiDropReturnJob.new.perform(@source.id)
+  end
+
+  def missed_transfer
+    @report.merge!('resultado' => 'traspasada', 'codigo' => 'handoff', 'motivo' => 'sin_respuesta_en_kb', 'devolucion' => nil)
+    @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'motivo' => @report['motivo'],
+               'return_review' => Policy.review_for(@source, @report))
+    @source.meta['queued_at'] = @source.ended_at - 37
+    @inbox.follow_up_agent = OpenStruct.new(id: 44)
+  end
+
+  def test_unstaffed_transfer_without_permission_stays_in_staff_review_without_an_agent
     @account.locale = :es
     @report.merge!('resultado' => 'traspasada', 'codigo' => 'handoff', 'devolucion' => nil)
     @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'return_review' => Policy.review_for(@source, @report))
     @source.status = 'no_answer'
-    2.times { @workflow.perform }
+    2.times { run_review }
+    assert_equal Time.current.to_i, @ai['staff_review_at']
+    assert_empty @thread.assignments
     assert_equal 1, @thread.notes.length
-    assert_equal I18n.t('conversations.voice.ai_unstaffed', locale: :es, default: I18n.t('conversations.voice.ai_unstaffed', locale: :en)),
+    assert_equal I18n.t('conversations.voice.ai_missed_handoff', locale: :es, default: I18n.t('conversations.voice.ai_missed_handoff', locale: :en)),
                  @thread.notes.first
     assert_equal 1, Call.rows.length
   end
@@ -497,10 +537,107 @@ class AiDropReturnTest < Minitest::Test
     @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'return_review' => Policy.review_for(@source, @report))
     @source.status = 'completed'
     assert_nil @workflow.eligible_number
-    2.times { @workflow.perform }
+    2.times { run_review }
+    assert_equal Time.current.to_i, @ai['staff_review_at']
     assert_equal 1, @thread.notes.length
     assert_equal 1, Call.rows.length
     assert_empty @channel.targets
+  end
+
+  def test_missed_transfer_37_seconds_one_private_review_and_owner_across_competing_jobs
+    missed_transfer
+    8.times.map { Thread.new { run_review } }.each(&:value)
+    assert_equal 'unconfirmed', @ai['handoff_outcome']
+    assert_equal 37, @ai['handoff_wait_seconds']
+    assert_equal 1, @ai['handoff_note_id']
+    assert_equal Time.current.to_i, @ai['staff_review_at']
+    assert_equal [44], @thread.assignments
+    assert_equal 44, @source.meta['follow_up_agent_id']
+    assert_equal 1, @thread.notes.size
+    assert_equal 1, Call.rows.size
+    assert_empty @channel.targets
+    refute @source.meta.key?('return_claimed_at')
+  end
+
+  def test_redial_or_staff_response_preempts_recovery_even_after_private_note
+    missed_transfer
+    Custom::Voice::AiHandoffFollowUp.new(@source).perform
+    Call.rows << Call.new(id: 6, account_id: 9, contact_id: 5, created_at: Time.current - 12, status: 'completed')
+    run_review
+    assert_nil @ai['staff_review_at']
+    assert_empty @thread.assignments
+    Call.rows.pop
+    Message.rows << OpenStruct.new(id: 11, account_id: 9, conversation_id: 40, private: false, created_at: Time.current - 2)
+    run_review
+    assert_nil @ai['staff_review_at']
+    assert_empty @thread.assignments
+    assert_equal 1, @thread.notes.size
+    assert_empty @channel.targets
+  end
+
+  def test_staff_recovery_waits_for_late_signed_review_and_preserves_existing_owner
+    missed_transfer
+    @thread.assignee_id = 32
+    @ai.delete('return_review')
+    run_review
+    assert_nil @ai['staff_review_at']
+    @ai['return_review'] = Policy.review_for(@source, @report)
+    2.times { run_review }
+    assert_equal Time.current.to_i, @ai['staff_review_at']
+    assert_equal 32, @thread.assignee_id
+    assert_empty @thread.assignments
+    assert_equal 1, @thread.notes.size
+    assert_empty @channel.targets
+  end
+
+  def test_replay_after_assignment_failure_keeps_original_review_and_never_calls
+    missed_transfer
+    @thread.assignment_failed = true
+    assert_raises(IOError) { run_review }
+    assert_nil @ai['staff_review_at']
+    @thread.assignment_failed = false
+    2.times { run_review }
+    assert_equal [44], @thread.assignments
+    assert_equal 1, @thread.notes.size
+    assert_equal Time.current.to_i, @ai['staff_review_at']
+    assert_empty @channel.targets
+  end
+
+  def test_staff_recovery_excludes_joined_stale_invalid_and_cancelled_handoffs
+    [
+      -> { @source.update!(joined: true, accepted_by_agent_id: 7, accepted_broadcast_at: @source.ended_at - 2) },
+      -> { @source.ring = 'answered' }, -> { @source.accepted_by_agent_id = 8 },
+      -> { @source.resolved = true }, -> { @thread[:open?] = false }, -> { @thread.assignee_agent_bot_id = 12 },
+      -> { @source.ended_at -= 301 }, -> { @source.meta['return_claimed_at'] = Time.current.to_i },
+      -> { @source.meta['return_call_id'] = 55 }, -> { @source.meta['ai_callback_source_id'] = 23 },
+      -> { @source.status = 'failed' }, -> { @ai['motivo'] = 'no_llamar' }, -> { @thread.contact_inbox.source_id = '+12025550123' },
+      -> { @contact.custom_attributes['no_llamar'] = true }, -> { @contact[:blocked?] = true }, -> { @ai.delete('return_binding') },
+      -> { @account[:brandpatch_inbound_calls_paused?] = true }, -> { @account.flags.clear },
+      -> { @ai['pause_offered_at'] = (Time.current - 60).iso8601 },
+      -> { Contact.rows << OpenStruct.new(id: 55, account_id: 9, phone_number: Number) }
+    ].each_with_index do |change, index|
+      setup
+      missed_transfer
+      change.call
+      run_review
+      assert_nil @ai['staff_review_at'], "scenario #{index}"
+      assert_empty @thread.assignments
+      assert_empty @channel.targets
+      assert_equal 1, Call.rows.size
+    end
+  end
+
+  def test_no_answer_with_permission_can_reserve_only_one_staff_callback_instead_of_a_queue_entry
+    missed_transfer
+    @source.status = 'no_answer'
+    @ai['return_review'] = Policy.review_for(@source, @report.merge('devolucion' => Policy::CONSENT))
+    5.times.map { Thread.new { run_review } }.each(&:value)
+    assert_nil @ai['staff_review_at']
+    assert_empty @thread.assignments
+    assert_equal 2, Call.rows.size
+    outbound = Call.rows.last
+    3.times { Custom::Voice::DialerCustomerLeg.new(call: outbound).dial! }
+    assert_equal [Number], @channel.targets
   end
 
   def test_phone_collision_blocks_only_within_this_account_and_is_rechecked_at_join

@@ -84,6 +84,75 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
     expect(Custom::Voice::CallsCsvRows.new(Custom::Call.where(id: source.id), batch_size: 10).first.kind).to eq('ai_unconfirmed')
   end
 
+  context 'when a caller leaves an unanswered transfer' do
+    let(:agent) { create(:user, account: account, role: :agent) }
+    let(:filter) { Custom::CallFinder::AI_STATUS_FILTERS.fetch('ai_follow_up') }
+    let(:scope) { account.custom_calls.where(id: source.id) }
+
+    before do
+      create(:inbox_member, inbox: channel.inbox, user: agent)
+      allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return(agent.id.to_s => 'online')
+      source.update!(created_at: 90.seconds.ago, meta: source.meta.merge('queued_at' => source.ended_at - 37))
+      source.merge_ai!(status: 'transferred', resultado: 'traspasada', return_review: nil)
+      report = { 'callSid' => source.provider_call_id, 'canal' => 'normal', 'resultado' => 'traspasada', 'codigo' => 'handoff',
+                 'motivo' => 'sin_respuesta_en_kb', 'resumen' => 'Payment question' }
+      with_modified_env(settings) { Custom::Voice::AiReportJob.perform_now(source.id, report) }
+    end
+
+    it 'keeps a single actionable review with the summary until a redial' do
+      2.times { dial }
+      expect(source.reload.meta['ai']).to include('handoff_wait_seconds' => 37, 'handoff_outcome' => 'unconfirmed', 'return_review' => 'note')
+      expect(filter.call(scope)).to contain_exactly(source)
+      expect(filter.call(account.custom_calls.where.not(id: source.id))).to be_empty
+      expect(conversation.reload.assignee_id).to eq(agent.id)
+      expect(conversation.messages.where(private: true).count).to eq(2)
+      expect(conversation.messages.find(source.meta.dig('ai', 'report_note_id')).content).to include('Payment question')
+      expect(conversation.messages.chat).to be_empty
+      expect(calls).not_to have_received(:create)
+
+      Custom::Call.create!(account: account, inbox: channel.inbox, conversation: conversation, contact: contact,
+                           provider: :twilio, direction: :incoming, status: 'ringing', provider_call_id: 'CAredial')
+      expect(filter.call(scope)).to be_empty
+      expect(source.reload.display_kind).to eq('missed')
+    end
+
+    it 'does not compete with a later human reply' do
+      dial
+      expect(filter.call(scope)).to contain_exactly(source)
+      create(:message, account: account, conversation: conversation, sender: agent, message_type: :outgoing, private: false)
+      expect(filter.call(scope)).to be_empty
+      expect(calls).not_to have_received(:create)
+    end
+
+    it 'removes a registered case after an opt-out' do
+      dial
+      expect(filter.call(scope)).to contain_exactly(source)
+      contact.update!(custom_attributes: { 'do_not_call' => true })
+      expect(filter.call(scope)).to be_empty
+      expect(calls).not_to have_received(:create)
+    end
+
+    it 'retains an unowned case while the roster is empty and retires it on resolution' do
+      allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return({})
+      dial
+      expect(filter.call(scope)).to contain_exactly(source)
+      expect(conversation.reload.assignee_id).to be_nil
+      conversation.resolved!
+      expect(filter.call(scope)).to be_empty
+      expect(calls).not_to have_received(:create)
+    end
+
+    it 'suppresses registration when another call arrives before the review job' do
+      Custom::Call.create!(account: account, inbox: channel.inbox, conversation: conversation, contact: contact,
+                           provider: :twilio, direction: :outgoing, status: 'completed', provider_call_id: 'CAstaff')
+      dial
+      expect(filter.call(scope)).to be_empty
+      expect(source.reload.meta['ai']).not_to have_key('staff_review_at')
+      expect(conversation.reload.assignee_id).to be_nil
+      expect(calls).not_to have_received(:create)
+    end
+  end
+
   it 'claims one dial without reserving an agent or texting the voice bubble' do
     2.times { dial }
     expect(calls).to have_received(:create).once.with(

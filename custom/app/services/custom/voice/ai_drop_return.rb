@@ -4,6 +4,7 @@
 # transfer, a socket close nor a no-answer status is permission on its own.
 class Custom::Voice::AiDropReturn
   CONSENT = { 'tipo' => 'si_se_corta', 'consentimiento' => 'explicito', 'intentos' => 1 }.freeze
+  NO_CALL_NOTE = '"alejandro_handoff_reason"\\s*:\\s*"no_llamar"'
   RESULTS = { 'colgo_cliente' => 'caller_hung_up', 'traspasada' => 'handoff' }.freeze
   E164 = /\A\+[1-9]\d{6,14}\z/
   AGE_SECONDS = (30..300).freeze
@@ -168,6 +169,17 @@ class Custom::Voice::AiDropReturn
     private_note(:ai_return_unavailable) unless ai['handoff_note_id']
   end
 
+  # A missed transfer can require staff attention even when it must not
+  # enter the dialer. Keep the same identity, recency, pause, opt-out and
+  # recontact checks. Never compete with a consented no-answer callback.
+  def staff_review?
+    return false unless self.class.full_rollout? && source.ai_resultado == 'traspasada' && source.ai_status == 'transferred'
+    return false unless ai['return_review'] == 'note' || (ai['return_review'] == 'requested' && ambiguous_transfer?)
+    return false if source.meta['return_claimed_at'] || source.meta['return_call_id']
+
+    eligible?
+  end
+
   def eligible_number(outbound = nil, review: 'requested')
     return if review == 'requested' && !self.class.full_rollout?
     return unless ai['return_review'] == review && !ambiguous_transfer? && eligible?(outbound)
@@ -257,7 +269,7 @@ class Custom::Voice::AiDropReturn
 
     # Rails store may wrap content_attributes in a JSON string.
     messages.where(private: true, sender_type: 'AgentBot').exists?(
-      ["(content_attributes #>> '{}') ~ ?", '"alejandro_handoff_reason"\\s*:\\s*"no_llamar"']
+      ["(content_attributes #>> '{}') ~ ?", NO_CALL_NOTE]
     )
   end
 

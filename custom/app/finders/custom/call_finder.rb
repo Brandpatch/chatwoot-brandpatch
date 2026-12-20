@@ -13,6 +13,7 @@ module Custom
       'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
       'ai_resolved' => ->(scope) { scope.ai_resolved },
       'ai_unconfirmed' => ->(scope) { scope.ai_unconfirmed },
+      'ai_follow_up' => ->(scope) { Custom::Voice::AiHandoffRecovery.pending(scope) },
       'ai_handed_off' => ->(scope) { scope.where("calls.meta->'ai'->>'status' IN ('transferred', 'failed')") },
       'ai_abandoned' => ->(scope) { scope.ai_abandoned }
     }.freeze
