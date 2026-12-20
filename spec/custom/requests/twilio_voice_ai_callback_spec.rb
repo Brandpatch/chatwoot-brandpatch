@@ -116,10 +116,78 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
       expect(source.reload.display_kind).to eq('missed')
     end
 
+    context 'when a review is assigned without a ring' do
+      let(:params) { { ai_status: 'ai_follow_up', agent_id: agent.id.to_s } }
+      let(:viewer) { account.account_users.find_by!(user_id: agent.id) }
+
+      before do
+        dial
+        allow(Current).to receive(:account_user).and_return(viewer)
+      end
+
+      it 'shows the owner the pending review without granting ordinary call history' do
+        expect(conversation.reload.assignee_id).to eq(agent.id)
+        expect(Custom::CallFinder.new(agent, account, params).perform).to include(count: 1, calls: contain_exactly(source))
+        expect(Custom::CallFinder.new(agent, account, params.except(:agent_id)).filtered).to contain_exactly(source)
+        expect(Custom::CallFinder.new(agent, account, params.except(:ai_status)).filtered).to be_empty
+        expect(Custom::CallFinder.new(agent, account, params.merge(ai_status: 'ai_handed_off')).filtered).to be_empty
+      end
+
+      it 'tracks reassignment without trusting a stale routing hint or a requested agent id' do
+        teammate = create(:user, account: account, role: :agent)
+        create(:inbox_member, inbox: channel.inbox, user: teammate)
+        expect(Custom::CallFinder.new(agent, account, params.merge(agent_id: teammate.id)).filtered).to be_empty
+        conversation.reload.update!(assignee: teammate)
+        expect(Custom::CallFinder.new(agent, account, params).filtered).to be_empty
+        expect(Custom::CallFinder.new(agent, account, params.merge(agent_id: teammate.id)).filtered).to be_empty
+        allow(Current).to receive(:account_user).and_return(account.account_users.find_by!(user_id: teammate.id))
+        expect(Custom::CallFinder.new(teammate, account, params.merge(agent_id: teammate.id)).filtered).to contain_exactly(source)
+      end
+
+      it 'does not expose the review after the owner loses inbox access' do
+        expect(Custom::CallFinder.new(agent, account, params).filtered).to contain_exactly(source)
+        InboxMember.where(inbox: channel.inbox, user: agent).delete_all
+        expect(Custom::CallFinder.new(agent, account, params).filtered).to be_empty
+      end
+
+      it 'does not expose a call whose conversation is missing or belongs to another account' do
+        other = create(:conversation)
+        source.update_column(:conversation_id, other.id)
+        expect(Custom::CallFinder.new(agent, account, params).filtered).to be_empty
+        expect(filter.call(scope)).to be_empty
+        source.update_column(:conversation_id, -1)
+        expect(Custom::CallFinder.new(agent, account, params).filtered).to be_empty
+        expect(filter.call(scope)).to be_empty
+      end
+    end
+
     it 'does not compete with a later human reply' do
       dial
       expect(filter.call(scope)).to contain_exactly(source)
       create(:message, account: account, conversation: conversation, sender: agent, message_type: :outgoing, private: false)
+      expect(filter.call(scope)).to be_empty
+      expect(calls).not_to have_received(:create)
+    end
+
+    it 'can register a delayed open case without extending the callback deadline' do
+      source.reload.update!(created_at: 2.hours.ago, ended_at: 1.hour.ago.to_i, status: 'no_answer')
+      source.merge_ai!(report_received_at: 1.hour.ago.iso8601, return_review: 'requested')
+      2.times { dial }
+      expect(filter.call(scope)).to contain_exactly(source)
+      expect(source.reload.meta['return_claimed_at']).to be_nil
+      expect(calls).not_to have_received(:create)
+    end
+
+    it 'ignores failed sends and automated templates before and after review until a real reply' do
+      outgoing = { account: account, conversation: conversation, sender: agent, message_type: :outgoing, private: false }
+      create(:message, **outgoing, status: :failed)
+      create(:message, **outgoing, additional_attributes: { 'template_params' => { 'name' => 'notice' } })
+      dial
+      expect(filter.call(scope)).to contain_exactly(source)
+      create(:message, **outgoing, content_attributes: { 'automation_rule_id' => 8 })
+      create(:message, **outgoing, additional_attributes: { 'campaign_id' => 4 })
+      expect(filter.call(scope)).to contain_exactly(source)
+      create(:message, account: account, conversation: conversation, sender: contact, message_type: :incoming)
       expect(filter.call(scope)).to be_empty
       expect(calls).not_to have_received(:create)
     end
@@ -137,8 +205,15 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
       dial
       expect(filter.call(scope)).to contain_exactly(source)
       expect(conversation.reload.assignee_id).to be_nil
+      params = { ai_status: 'ai_follow_up' }
+      allow(Current).to receive(:account_user).and_return(account.account_users.find_by!(user_id: agent.id))
+      expect(Custom::CallFinder.new(agent, account, params).filtered).to be_empty
+      supervisor = create(:user, account: account, role: :administrator)
+      allow(Current).to receive(:account_user).and_return(account.account_users.find_by!(user_id: supervisor.id))
+      expect(Custom::CallFinder.new(supervisor, account, params).filtered).to contain_exactly(source)
       conversation.resolved!
       expect(filter.call(scope)).to be_empty
+      expect(Custom::CallFinder.new(supervisor, account, params).filtered).to be_empty
       expect(calls).not_to have_received(:create)
     end
 

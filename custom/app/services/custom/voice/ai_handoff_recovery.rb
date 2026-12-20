@@ -4,6 +4,28 @@
 # private report, outcome and ring history. An open conversation can have an
 # owner already, including the last agent whose phone rang.
 class Custom::Voice::AiHandoffRecovery
+  # Use one definition at registration and on the live list. A customer
+  # who writes back starts a new contact. For outbound messages, count
+  # a public human reply only, excluding templates and failed deliveries.
+  RECONTACT_SQL = <<~SQL.freeze
+    NOT messages.private AND (
+      messages.message_type = :incoming OR (
+        messages.message_type = :outgoing AND messages.sender_type = 'User' AND messages.status IN (:accepted)
+        AND messages.additional_attributes->>'campaign_id' IS NULL AND messages.additional_attributes->>'template_params' IS NULL
+        AND COALESCE(messages.content_attributes #>> '{}', '') !~ :automation
+      )
+    )
+  SQL
+
+  def self.recontacts(messages)
+    messages.where(RECONTACT_SQL, recontact_binds)
+  end
+
+  def self.recontact_binds
+    { incoming: ::Message.message_types.fetch('incoming'), outgoing: ::Message.message_types.fetch('outgoing'),
+      accepted: ::Message.statuses.values_at('sent', 'delivered', 'read'), automation: '"automation_rule_id"\\s*:' }
+  end
+
   def initialize(call)
     @call = call
   end
@@ -37,7 +59,7 @@ class Custom::Voice::AiHandoffRecovery
          .where("calls.meta #>> '{ai,return_review}' IN ('note', 'requested')")
          .where("calls.meta->>'return_claimed_at' IS NULL AND calls.meta->>'return_call_id' IS NULL")
          .where(open_case_sql, open_status: ::Conversation.statuses.fetch('open'))
-         .where(no_recontact_sql, activity: ::Message.message_types.fetch('activity'), opt_out: Custom::Voice::AiDropReturn::NO_CALL_NOTE)
+         .where(no_recontact_sql, recontact_binds.merge(opt_out: Custom::Voice::AiDropReturn::NO_CALL_NOTE))
   end
 
   def self.open_case_sql
@@ -66,15 +88,15 @@ class Custom::Voice::AiHandoffRecovery
         SELECT 1 FROM calls later WHERE later.account_id = calls.account_id AND later.contact_id = calls.contact_id
         AND later.id <> calls.id AND later.created_at >= calls.created_at
       ) AND NOT EXISTS (
-        SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.account_id = c.account_id
-        WHERE c.account_id = calls.account_id AND c.contact_id = calls.contact_id AND m.created_at >= calls.created_at
-        AND m.id IS DISTINCT FROM calls.message_id
-        AND ((NOT m.private AND m.message_type <> :activity)
-          OR (m.private AND m.sender_type = 'AgentBot' AND (m.content_attributes #>> '{}') ~ :opt_out))
+        SELECT 1 FROM conversations c JOIN messages ON messages.conversation_id = c.id AND messages.account_id = c.account_id
+        WHERE c.account_id = calls.account_id AND c.contact_id = calls.contact_id AND messages.created_at >= calls.created_at
+        AND messages.id IS DISTINCT FROM calls.message_id
+        AND ((#{RECONTACT_SQL})
+          OR (messages.private AND messages.sender_type = 'AgentBot' AND (messages.content_attributes #>> '{}') ~ :opt_out))
       )
     SQL
   end
-  private_class_method :open_case_sql, :no_recontact_sql
+  private_class_method :open_case_sql, :no_recontact_sql, :recontact_binds
 
   private
 

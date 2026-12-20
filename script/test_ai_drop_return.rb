@@ -61,7 +61,14 @@ end
 
 # Restrict the memory-backed query double to the filters the policy uses.
 class Rows < Array
-  def where(**attributes)
+  def where(condition = nil, binds = nil, **attributes)
+    if condition == Custom::Voice::AiHandoffRecovery::RECONTACT_SQL
+      return Rows.new(select do |row|
+        !row.private && (row.message_type == binds[:incoming] ||
+          (row.message_type == binds[:outgoing] && row.sender_type == 'User' && binds[:accepted].include?(row.status) && !row.automated))
+      end)
+    end
+
     return self if attributes.empty?
 
     Rows.new(select { |row| attributes.all? { |k, v| Array === v ? v.include?(row[k]) : v === row[k] } })
@@ -169,6 +176,8 @@ class Message
   class << self
     attr_accessor :rows
     def where(**attrs) = rows.where(**attrs)
+    def message_types = { 'incoming' => 0, 'outgoing' => 1 }
+    def statuses = { 'sent' => 0, 'delivered' => 1, 'read' => 2, 'failed' => 3 }
   end
 end
 
@@ -567,7 +576,8 @@ class AiDropReturnTest < Minitest::Test
     assert_nil @ai['staff_review_at']
     assert_empty @thread.assignments
     Call.rows.pop
-    Message.rows << OpenStruct.new(id: 11, account_id: 9, conversation_id: 40, private: false, created_at: Time.current - 2)
+    Message.rows << OpenStruct.new(id: 11, account_id: 9, conversation_id: 40, private: false, message_type: 1,
+                                   sender_type: 'User', status: 0, created_at: Time.current - 2)
     run_review
     assert_nil @ai['staff_review_at']
     assert_empty @thread.assignments
@@ -603,12 +613,45 @@ class AiDropReturnTest < Minitest::Test
     assert_empty @channel.targets
   end
 
-  def test_staff_recovery_excludes_joined_stale_invalid_and_cancelled_handoffs
+  def test_delayed_review_survives_the_callback_deadline_without_authorizing_a_dial
+    %w[note requested].each do |review|
+      setup
+      missed_transfer
+      @source.status = 'no_answer'
+      @source.created_at -= 7200
+      @source.ended_at -= 7200
+      @ai['return_review'] = review
+      @ai['report_received_at'] = (Time.current - 7200).iso8601
+      2.times { run_review }
+      assert_equal [44], @thread.assignments
+      assert_equal Time.current.to_i, @ai['staff_review_at']
+      assert_nil @workflow.eligible_number
+      assert_equal 1, Call.rows.size
+      assert_empty @channel.targets
+    end
+  end
+
+  def test_staff_review_ignores_failed_or_automated_sends_but_the_dialer_still_stops
+    missed_transfer
+    @source.status = 'no_answer'
+    Message.rows << OpenStruct.new(id: 11, account_id: 9, conversation_id: 40, private: false, message_type: 1,
+                                   sender_type: 'User', status: 3, created_at: Time.current - 2)
+    Message.rows << OpenStruct.new(id: 12, account_id: 9, conversation_id: 40, private: false, message_type: 1,
+                                   sender_type: 'User', status: 0, automated: true, created_at: Time.current - 2)
+    @ai['return_review'] = 'requested'
+    assert_nil @workflow.eligible_number
+    run_review
+    assert_equal [44], @thread.assignments
+    assert_nil @source.meta['return_claimed_at']
+    assert_empty @channel.targets
+  end
+
+  def test_staff_recovery_excludes_joined_invalid_and_cancelled_handoffs
     [
       -> { @source.update!(joined: true, accepted_by_agent_id: 7, accepted_broadcast_at: @source.ended_at - 2) },
       -> { @source.ring = 'answered' }, -> { @source.accepted_by_agent_id = 8 },
       -> { @source.resolved = true }, -> { @thread[:open?] = false }, -> { @thread.assignee_agent_bot_id = 12 },
-      -> { @source.ended_at -= 301 }, -> { @source.meta['return_claimed_at'] = Time.current.to_i },
+      -> { @source.ended_at += 15 }, -> { @ai['report_received_at'] = 'bad' }, -> { @source.meta['return_claimed_at'] = Time.current.to_i },
       -> { @source.meta['return_call_id'] = 55 }, -> { @source.meta['ai_callback_source_id'] = 23 },
       -> { @source.status = 'failed' }, -> { @ai['motivo'] = 'no_llamar' }, -> { @thread.contact_inbox.source_id = '+12025550123' },
       -> { @contact.custom_attributes['no_llamar'] = true }, -> { @contact[:blocked?] = true }, -> { @ai.delete('return_binding') },
