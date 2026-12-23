@@ -12,6 +12,7 @@
     "FILTERS": {
       "MISSED": "Perdidas",
       "NO_REPLY": "Sem resposta",
+      "AI_FOLLOW_UP": "Transferências da IA aguardando análise",
       "OTHER_ACTIVITY": "Outra atividade",
       "INCOMING": "Recebidas",
       "OUTGOING": "Efetuadas",

@@ -13,6 +13,7 @@ module Custom
       'with_ai' => ->(scope) { scope.where("calls.meta->'ai'->>'status' = 'active'") },
       'ai_resolved' => ->(scope) { scope.ai_resolved },
       'ai_unconfirmed' => ->(scope) { scope.ai_unconfirmed },
+      'ai_follow_up' => ->(scope) { Custom::Voice::AiHandoffRecovery.pending(scope) },
       'ai_handed_off' => ->(scope) { scope.where("calls.meta->'ai'->>'status' IN ('transferred', 'failed')") },
       'ai_abandoned' => ->(scope) { scope.ai_abandoned }
     }.freeze
@@ -71,6 +72,14 @@ module Custom
     # call another agent took, with its recording and its conversation, over a
     # row reading "answered by" somebody else.
     def belonging_to(scope, agent_id)
+      # A review is assigned after the call and may never have rung.
+      # Follow the live owner, never a historical routing hint. The inbox
+      # permission check still applies, including on the CSV export.
+      if @params[:ai_status] == 'ai_follow_up'
+        assigned = @current_account.conversations.where(assignee_id: agent_id).select(:id)
+        return scope.where(conversation_id: assigned)
+      end
+
       scope.where(
         "calls.accepted_by_agent_id = :agent_id OR (calls.id IN (:missed) AND NOT (#{Custom::Call::ANSWERED_SQL}))",
         agent_id: agent_id,

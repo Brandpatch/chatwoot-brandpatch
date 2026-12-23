@@ -4,6 +4,7 @@
 # transfer, a socket close nor a no-answer status is permission on its own.
 class Custom::Voice::AiDropReturn
   CONSENT = { 'tipo' => 'si_se_corta', 'consentimiento' => 'explicito', 'intentos' => 1 }.freeze
+  NO_CALL_NOTE = '"alejandro_handoff_reason"\\s*:\\s*"no_llamar"'
   RESULTS = { 'colgo_cliente' => 'caller_hung_up', 'traspasada' => 'handoff' }.freeze
   E164 = /\A\+[1-9]\d{6,14}\z/
   AGE_SECONDS = (30..300).freeze
@@ -168,6 +169,20 @@ class Custom::Voice::AiDropReturn
     private_note(:ai_return_unavailable) unless ai['handoff_note_id']
   end
 
+  # A missed transfer can require staff attention even when it must not
+  # enter the dialer. Keep the same identity, pause, opt-out and
+  # recontact checks. Never compete with a consented no-answer callback.
+  def staff_review?
+    return false unless self.class.full_rollout? && source.ai_resultado == 'traspasada' && source.ai_status == 'transferred'
+    return false unless %w[note requested].include?(ai['return_review'])
+    return false if source.meta['return_claimed_at'] || source.meta['return_call_id']
+    # Leave an eligible request to the dialer. If its deadline passed or
+    # even a failed outbound message blocked it, consider staff review.
+    return false if ai['return_review'] == 'requested' && !ambiguous_transfer? && eligible?
+
+    eligible?(staff_review: true)
+  end
+
   def eligible_number(outbound = nil, review: 'requested')
     return if review == 'requested' && !self.class.full_rollout?
     return unless ai['return_review'] == review && !ambiguous_transfer? && eligible?(outbound)
@@ -195,14 +210,14 @@ class Custom::Voice::AiDropReturn
     end
   end
 
-  def eligible?(outbound = nil)
+  def eligible?(outbound = nil, staff_review: false)
     return false unless self.class.enabled?(source) && !source.account.brandpatch_inbound_calls_paused?
-    return false unless interrupted? && current_contact? && fresh?
+    return false unless interrupted? && current_contact? && fresh?(staff_review: staff_review)
     return false if Custom::CallRingAttempt.exists?(account_id: source.account_id, call_id: source.id, outcome: 'answered')
     return false if ::ReportingEvent.exists?(account_id: source.account_id, conversation_id: source.conversation_id,
                                             name: 'conversation_resolved', event_end_time: source.created_at..)
 
-    !other_contact?(outbound)
+    !other_contact?(outbound, staff_review: staff_review)
   end
 
   # A transfer can be marked completed without an agent or a ring. This
@@ -238,26 +253,35 @@ class Custom::Voice::AiDropReturn
     binding && ai['return_binding'] == binding
   end
 
-  def fresh?
+  def fresh?(staff_review:)
     now = Time.current.to_i
-    return false unless source.ended_at.is_a?(Integer) && AGE_SECONDS.cover?(now - source.ended_at)
+    return false unless source.ended_at.is_a?(Integer)
 
-    (0..600).cover?(now - Time.iso8601(ai['report_received_at'].to_s).to_i)
+    elapsed = now - source.ended_at
+    report_age = now - Time.iso8601(ai['report_received_at'].to_s).to_i
+    # A delayed job can still register an open issue for review. Only the
+    # dialer needs a recent report and a call that ended within five minutes.
+    return elapsed >= AGE_SECONDS.min && report_age >= 0 if staff_review
+
+    AGE_SECONDS.cover?(elapsed) && (0..600).cover?(report_age)
   rescue ArgumentError
     false
   end
 
-  def other_contact?(outbound)
+  def other_contact?(outbound, staff_review:)
     calls = Custom::Call.where(account_id: source.account_id, contact_id: source.contact_id).where.not(id: [source.id, outbound&.id].compact)
     return true if calls.active.exists? || calls.where(created_at: source.created_at..).exists?
     return true if calls.exists?(["meta->'ai'->>'motivo' = ?", 'no_llamar'])
 
     messages = ::Message.where(account_id: source.account_id, conversation_id: source.contact.conversations.select(:id))
-    return true if messages.chat.where(created_at: source.created_at..).where.not(id: [source.message_id, outbound&.message_id].compact).exists?
+    # Any public message still cancels automatic dialing. For the staff
+    # queue a failed delivery or campaign is not a reply to the caller.
+    replies = staff_review ? Custom::Voice::AiHandoffRecovery.recontacts(messages) : messages.chat
+    return true if replies.where(created_at: source.created_at..).where.not(id: [source.message_id, outbound&.message_id].compact).exists?
 
     # Rails store may wrap content_attributes in a JSON string.
     messages.where(private: true, sender_type: 'AgentBot').exists?(
-      ["(content_attributes #>> '{}') ~ ?", '"alejandro_handoff_reason"\\s*:\\s*"no_llamar"']
+      ["(content_attributes #>> '{}') ~ ?", NO_CALL_NOTE]
     )
   end
 
