@@ -15,8 +15,14 @@ class Twilio::IncomingMessageService
                              message_type: :incoming, source_id: message_sid, content_attributes: message_content_attributes)
     attach_files
     attach_location if location_message?
+    persist_message
+  end
 
-    ::Twilio::MessageLock.synchronize(inbox, message_sid) do
+  private
+
+  def persist_message
+    whatsapp_sources = twilio_channel.whatsapp? ? twilio_whatsapp_source_ids : []
+    ::Twilio::MessageLock.synchronize(inbox, message_sid, whatsapp_sources: whatsapp_sources) do
       next if already_received?
 
       set_contact
@@ -24,8 +30,6 @@ class Twilio::IncomingMessageService
       @message.update!(conversation: @conversation, sender: @contact)
     end
   end
-
-  private
 
   def already_received?
     message_sid.present? && inbox.messages.exists?(source_id: message_sid)

@@ -4,7 +4,7 @@ module Custom
   module Voice
     module Conference
       class Manager
-        pattr_initialize [:call!, :event!, :participant_label]
+        pattr_initialize [:call!, :event!, :participant_label, :participant_sid]
 
         AGENT_LABEL_PATTERN = /\Aagent-(\d+)-account-(\d+)\z/
 
@@ -13,16 +13,40 @@ module Custom
           when 'start'
             mark_ringing!
           when 'join'
-            agent_participant? ? join_agent! : caller_presence.record_join!
+            handle_join!
           when 'leave'
-            handle_leave!
-            agent_left! if agent_participant?
+            handle_participant_leave!
           when 'end'
             finalize!
           end
         end
 
         private
+
+        def handle_join!
+          return caller_presence.record_join! unless agent_participant?
+          return if released_pickup?(extract_user_id)
+
+          join_agent!
+        end
+
+        def handle_participant_leave!
+          return handle_leave! unless agent_participant?
+
+          # Recovery can have released this pickup since the webhook read
+          # the call. Check ownership and end the turn under the same lock.
+          left = call.with_lock do
+            next false if released_pickup?(extract_user_id)
+
+            handle_leave!
+            true
+          end
+          agent_left! if left
+        end
+
+        def released_pickup?(user_id)
+          AgentJoinCheck.released_leg?(call, participant_sid) || AgentJoinCheck.released?(call, user_id)
+        end
 
         def status_manager
           @status_manager ||= Custom::Voice::CallStatus::Manager.new(call: call)
@@ -65,6 +89,8 @@ module Custom
           return abandon_empty_conference! if caller_presence.absent?
 
           claim_for_user!(user_id)
+          return if released_pickup?(user_id)
+
           # Inbound only. There the caller is already in the conference, so the
           # agent arriving is the moment the two are together. An outbound call
           # is the other way round: the agent's browser joins while the
@@ -90,9 +116,10 @@ module Custom
         def claim_for_user!(user_id)
           claimed = false
           call.with_lock do
-            next if call.terminal? || (call.accepted_by_agent_id.present? && call.accepted_by_agent_id != user_id)
+            next if call.terminal? || released_pickup?(user_id)
+            next if call.accepted_by_agent_id.present? && call.accepted_by_agent_id != user_id
 
-            call.update!(accepted_by_agent_id: user_id) if call.accepted_by_agent_id != user_id
+            confirm_join!(user_id)
             claimed = true
           end
 
@@ -100,6 +127,14 @@ module Custom
 
           Custom::Voice::RingAttemptTracker.record_answer!(call, user_id)
           call.assign_conversation_to!(user_id)
+        end
+
+        # Invalidate a concurrent pickup probe before releasing the row.
+        # The in_progress update happens in a separate transaction.
+        def confirm_join!(user_id)
+          return if call.accepted_by_agent_id == user_id && !call.meta[AgentJoinCheck::KEY]
+
+          call.update!(accepted_by_agent_id: user_id, meta: call.meta.except(AgentJoinCheck::KEY))
         end
 
         def mark_accepted_broadcast!

@@ -76,12 +76,7 @@ module Custom
 
             reject_absent_caller! if Custom::Voice::CallerPresence.absent?(call)
 
-            call.with_lock do
-              raise CustomExceptions::CallAlreadyEnded if call.terminal?
-              raise_already_accepted!(call.accepted_by_agent) if claimed_by_other_agent?(user)
-
-              call.update!(accepted_by_agent: user) if call.accepted_by_agent_id != user.id
-            end
+            call.with_lock { reserve_for_join!(user) }
 
             # The agent's own click is the authoritative "I took this call" signal.
             # The Twilio join webhook can carry a different identity (a stale
@@ -89,6 +84,16 @@ module Custom
             # which would otherwise leave a real answer unrecorded and let the
             # turn fall through to the terminal catch-all.
             Custom::Voice::RingAttemptTracker.record_answer!(call, user.id)
+          end
+
+          def reserve_for_join!(user)
+            raise CustomExceptions::CallAlreadyEnded if call.terminal?
+
+            raise_already_accepted!(call.accepted_by_agent) if claimed_by_other_agent?(user)
+            return if call.accepted_by_agent_id == user.id
+
+            call.update!(accepted_by_agent: user)
+            Custom::Voice::AgentJoinCheck.arm!(call)
           end
 
           # The same case Conference::Manager guards on the webhook side, caught
