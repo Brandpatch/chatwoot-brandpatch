@@ -50,24 +50,20 @@ module Custom
       # The call row also serializes a manual pickup against delayed timeouts.
       # A stale caller must do *nothing*, including leaving the new turn's
       # timer alone. nil instead means we tried but nobody could take the call.
-      def reserve_for!(call, mode: :waiting, outcome: nil)
+      def reserve_for!(call, mode: :waiting, outcome: nil, join_check: nil)
         resume = mode == :resume
         previous = outcome && call.current_ring_agent_id
         Custom::Call.transaction do
           lock_account_reservations!
           call.lock!
-          next :stale unless call.incoming? && call.ringing? && call.accepted_by_agent_id.nil?
-          next :stale unless call.current_ring_agent_id == previous && call.routing_deferred?.present? == resume && !call.ai_active?
+          next :stale unless current_turn?(call, previous, resume)
+          next :stale unless valid_pickup?(call, join_check)
 
           agent = next_agent
-          write_turn!(call, agent, resume, previous, outcome) if resume || agent || previous
-          # Arm before assignment and browser notifications, which can fail
-          # independently. A queue wake with no free agent keeps its old timer.
-          if agent || mode != :waiting || outcome
-            delay = inbox.channel.ring_timeout_seconds
-            delay = [delay, call.remaining_queue_seconds].min if call.meta.dig('ai', 'wait_limit_seconds')
-            CallRingTimeoutJob.set(wait: [delay, 0].max.seconds).perform_later(call.id, agent&.id)
-          end
+          next :stale if join_check && call.remaining_queue_seconds <= 0
+
+          join_check&.release!
+          commit_turn!(call, agent, mode, outcome, join_check)
           agent
         end
       end
@@ -181,6 +177,30 @@ module Custom
         # The inbox may have loaded its account before waiting for the lock.
         # Respect a supervisor's pause or resume committed in the meantime.
         inbox.account.reload
+      end
+
+      def current_turn?(call, previous, resume)
+        call.incoming? && call.ringing? && call.current_ring_agent_id == previous && call.routing_deferred?.present? == resume && !call.ai_active?
+      end
+
+      def valid_pickup?(call, join_check)
+        join_check ? join_check.current? : call.accepted_by_agent_id.nil?
+      end
+
+      # Arm before assignment and browser notifications, which can fail
+      # independently. A queue wake with no free agent keeps its old timer.
+      def commit_turn!(call, agent, mode, outcome, join_check)
+        previous = call.current_ring_agent_id
+        write_turn!(call, agent, mode == :resume, previous, outcome) if mode == :resume || agent || previous || join_check
+        schedule_timeout!(call, agent, mode, outcome)
+      end
+
+      def schedule_timeout!(call, agent, mode, outcome)
+        return unless agent || mode != :waiting || outcome
+
+        delay = inbox.channel.ring_timeout_seconds
+        delay = [delay, call.remaining_queue_seconds].min if call.meta.dig('ai', 'wait_limit_seconds')
+        CallRingTimeoutJob.set(wait: [delay, 0].max.seconds).perform_later(call.id, agent&.id)
       end
 
       # Commit the claim and its evidence together. Only leaving the AI
