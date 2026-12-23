@@ -11,14 +11,12 @@ module Custom
       pattr_initialize [:call!, :outcome!]
 
       # reserve_for! checks the expected turn again after locking the call.
-      def perform
-        rang_ids = Array(call.meta['rang_agent_ids']).map(&:to_i)
-        previous_agent_id = call.current_ring_agent_id
-        agent = Custom::Voice::CallRouter
-                .new(inbox: call.inbox, exclude_agent_ids: rang_ids, language: call.language)
-                .reserve_for!(call, outcome: outcome)
-        return if agent == :stale
+      def perform(join_check: nil)
+        previous_agent_id = call.current_ring_agent_id || call.accepted_by_agent_id
+        agent = next_turn(join_check)
+        return :stale if agent == :stale
 
+        Rails.logger.info("VOICE_HANDOFF_JOIN_RELEASED call=#{call.id} reoffered=#{agent.present?}") if join_check
         if agent
           assign_to_agent!(agent, previous_agent_id)
         elsif previous_agent_id
@@ -27,6 +25,13 @@ module Custom
       end
 
       private
+
+      def next_turn(join_check)
+        rang_ids = Array(call.meta['rang_agent_ids']).map(&:to_i)
+        rang_ids |= [call.accepted_by_agent_id] if join_check
+        Custom::Voice::CallRouter.new(inbox: call.inbox, exclude_agent_ids: rang_ids, language: call.language)
+                                 .reserve_for!(call, outcome: outcome, join_check: join_check)
+      end
 
       def assign_to_agent!(agent, previous_agent_id)
         # The owner follows the turn, so the conversation always belongs to

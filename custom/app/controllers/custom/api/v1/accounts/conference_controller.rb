@@ -43,6 +43,7 @@ module Custom
           # silently.
           def destroy
             call = resolve_call!
+            reject_released_pickup!(call)
 
             if declining_ringing_call?(call)
               Custom::Voice::CallEscalationService.new(call: call, outcome: Custom::CallRingAttempt::REJECTED).perform
@@ -80,6 +81,10 @@ module Custom
             conversation
           end
 
+          def reject_released_pickup!(call)
+            raise CustomExceptions::CallAlreadyEnded if Custom::Voice::AgentJoinCheck.released?(call, Current.user.id)
+          end
+
           def render_call_conflict(error)
             render json: { error: error.message }, status: :conflict
           end
@@ -90,6 +95,7 @@ module Custom
           def finalize_call!(call)
             status = nil
             call.with_lock do
+              reject_released_pickup!(call)
               next if call.terminal?
 
               status = call.in_progress? ? 'completed' : 'no_answer'

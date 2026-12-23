@@ -134,12 +134,16 @@ module Custom
         end
 
         call = find_call_for_conference!(params[:FriendlyName], twilio_call_sid)
+        participant_sid = params[:CallSid]
+        return head :no_content if Custom::Voice::AgentJoinCheck.released_leg?(call, participant_sid)
+
         persist_twilio_conference_sid!(call, params[:ConferenceSid])
 
         Custom::Voice::Conference::Manager.new(
           call: call,
           event: event,
-          participant_label: participant_label
+          participant_label: participant_label,
+          participant_sid: participant_sid
         ).process
 
         head :no_content
@@ -420,7 +424,14 @@ module Custom
         raise ArgumentError, 'call_sid is required for agent leg' if sid.blank?
 
         call = inbox_calls.find_by!(provider_call_id: sid)
-        return call if entitled_agent_id?(call)
+        permitted = call.with_lock do
+          next false unless entitled_agent_id?(call)
+          next false if Custom::Voice::AgentJoinCheck.released_leg?(call, params[:CallSid])
+
+          Custom::Voice::AgentJoinCheck.record_leg!(call, params[:CallSid])
+          true
+        end
+        return call if permitted
 
         Rails.logger.warn("VOICE_AGENT_LEG_REFUSED: call=#{call.id} identity=#{twilio_from}")
         nil
@@ -429,6 +440,10 @@ module Custom
       def entitled_agent_id?(call)
         match = twilio_from.delete_prefix('client:').match(Custom::Voice::Conference::Manager::AGENT_LABEL_PATTERN)
         return false unless match && match[2].to_i == call.account_id
+
+        # AI handoffs require the browser's click reservation. A late leg
+        # from a released reservation must not join the next agent's room.
+        return !call.terminal? && call.accepted_by_agent_id == match[1].to_i if Custom::Voice::AgentJoinCheck.handoff?(call)
 
         [call.accepted_by_agent_id, call.current_ring_agent_id].include?(match[1].to_i)
       end

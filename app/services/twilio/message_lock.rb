@@ -1,16 +1,25 @@
 # frozen_string_literal: true
 
-# Live intake and reconciliation can both observe a missing message. Serialize
-# only that inbox/SID until the insert commits, including across Sidekiq workers.
+# Live intake and reconciliation share the inbox/SID lock. Separate photos
+# have different SIDs, so WhatsApp intake also locks the sender before looking
+# up the contact and conversation. Hold both locks until the insert commits.
 class Twilio::MessageLock
-  def self.synchronize(inbox, sid, &)
-    return yield if sid.blank?
+  def self.synchronize(inbox, sid, whatsapp_sources: [], &)
+    return yield if sid.blank? && whatsapp_sources.empty?
 
     Message.transaction do
-      connection = Message.connection
-      key = connection.quote("twilio:#{inbox.id}:#{sid}")
-      connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(#{key}, 0))")
+      lock!("twilio:#{inbox.id}:#{sid}") if sid.present?
+      # Acquire overlapping phone and BSUID aliases in a consistent order.
+      whatsapp_sources.sort.each do |source|
+        lock!("twilio-whatsapp:#{inbox.account_id}:#{inbox.id}:#{Digest::SHA256.hexdigest(source)}")
+      end
       Message.uncached(&)
     end
   end
+
+  def self.lock!(key)
+    connection = Message.connection
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(#{connection.quote(key)}, 0))")
+  end
+  private_class_method :lock!
 end
