@@ -111,7 +111,7 @@ module Custom
       def follow_up_agent
         return if inbox.account.brandpatch_inbound_calls_paused?
 
-        agents = inbox.members.where(id: online_agent_ids)
+        agents = inbox.members.where(id: online_agent_ids - training_paused_ids)
         return if agents.empty?
 
         last_given_at = Custom::Call.where(account_id: inbox.account_id)
@@ -238,11 +238,16 @@ module Custom
       def eligible_agents
         base = inbox.members
                     .where(id: online_agent_ids)
-                    .where.not(id: exclude_agent_ids + occupied_agent_ids)
+                    .where.not(id: exclude_agent_ids + occupied_agent_ids + training_paused_ids)
         return base if language.blank?
 
         speaking = base.where(id: speaking_user_ids)
         speaking.exists? ? speaking : base
+      end
+
+      # Out of every turn, the dialer's included, until they pass their exam.
+      def training_paused_ids
+        inbox.account.brandpatch_training_paused_ids
       end
 
       # ::AccountUser, not AccountUser: this class lives under Custom::, where

@@ -17,6 +17,9 @@ on:
       - 'spec/custom/requests/twilio_voice_*'
       - 'spec/custom/voice/conference_service_spec.rb'
       - 'db/migrate/*call*'
+      - 'app/services/auto_assignment/**'
+      - 'app/models/concerns/auto_assignment_handler.rb'
+      - 'spec/custom/requests/training_pauses_spec.rb'
 permissions:
   contents: read
 jobs:
@@ -56,6 +59,10 @@ jobs:
         run: bundle exec rspec spec/custom/voice/conference_service_spec.rb spec/custom/voice/agent_join_check_spec.rb --format documentation
       - name: Exercise handoff, agent leg and callback requests
         run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb --format documentation
+      - name: Keep agents paused for training out of calls and chats
+        run: >-
+          bundle exec rspec spec/custom/requests/training_pauses_spec.rb spec/custom/requests/dialer_calls_spec.rb
+          spec/services/auto_assignment/agent_assignment_service_spec.rb --format documentation
       - name: Exercise Twilio live intake and missed event recovery
         run: >-
           bundle exec rspec spec/custom/twilio spec/configs/schedule_spec.rb

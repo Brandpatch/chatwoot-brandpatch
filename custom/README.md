@@ -709,6 +709,21 @@ Reanudar con el cliente en espera y confirmar que solo suena un agente y que
 ambas partes se oyen. Repetir con el equipo disponible desde el principio.
 La configuración de devolución de llamadas es independiente de esta prueba.
 
+### Pausa de un agente hasta aprobar su examen
+
+`/custom/api/v1/accounts/:account_id/training_pauses` (solo administradores):
+`GET` lista los agentes en pausa, `PUT /:user_id` pausa y `DELETE /:user_id`
+reanuda. La usa el recolector de prácticas de chat-scraper, que decide según
+los exámenes; no hay pantalla en Chatwoot. Se guarda en `accounts.settings`
+(`brandpatch_training_paused_agents`), sin migración.
+
+- Un agente en pausa no recibe llamadas entrantes, ni del marcador, ni chats
+  nuevos. Tampoco puede tomar una llamada en espera desde la conversación.
+- Si un cliente suyo vuelve a escribir en una conversación resuelta, pasa a
+  otro agente disponible. Si no hay ninguno, se queda con él.
+- Sí puede llamar, practicar en la bandeja Training y terminar los chats que
+  ya tiene abiertos.
+
 ### Devolución de llamada por interrupción
 
 La opción `ai_drop_return_brandpatch` viene apagada. Requiere también

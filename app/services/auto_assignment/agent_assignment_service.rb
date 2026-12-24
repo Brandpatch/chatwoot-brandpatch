@@ -55,12 +55,18 @@ class AutoAssignment::AgentAssignmentService
     return false if bot_source.assignee_agent_bot_id.present?
 
     assignee = conversation.will_save_change_to_assignee_id? ? conversation.assignee : locked_conversation.assignee
-    assignee.blank? || locked_conversation.inbox.members.exclude?(assignee)
+    assignee.blank? || locked_conversation.inbox.members.exclude?(assignee) ||
+      conversation.account.brandpatch_training_paused?(assignee.id)
   end
 
   def online_agent_ids
     online_agents = OnlineStatusTracker.get_available_users(conversation.account_id)
-    online_agents.select { |_key, value| value.eql?('online') }.keys if online_agents.present?
+    # [brandpatch] An agent paused until they pass their training exam gets no conversations.
+    online_agents.select { |_key, value| value.eql?('online') }.keys - paused_agent_ids if online_agents.present?
+  end
+
+  def paused_agent_ids
+    conversation.account.brandpatch_training_paused_ids.map(&:to_s)
   end
 
   def allowed_online_agent_ids
