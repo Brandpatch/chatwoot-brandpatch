@@ -606,6 +606,8 @@ Rails.application.routes.draw do
               resource :my_call_stats, only: [:show], controller: 'my_call_stats'
               # Singular: one inbound-call switch per account.
               resource :inbound_call_pause, only: %i[show update], controller: 'inbound_call_pause'
+              # Agents waiting to pass their training exam, addressed by user id.
+              resources :training_pauses, only: %i[index update destroy], controller: 'training_pauses'
               # Daily availability timeline, optionally filtered by agent_id.
               resource :agent_availability, only: [:show], controller: 'agent_availability'
               resources :inboxes, only: [] do

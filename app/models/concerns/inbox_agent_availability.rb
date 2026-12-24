@@ -7,7 +7,7 @@ module InboxAgentAvailability
 
     inbox_members
       .joins(:user)
-      .where(users: { id: online_agent_ids })
+      .where(users: { id: online_agent_ids - account.brandpatch_training_paused_ids })
       .includes(:user)
   end
 

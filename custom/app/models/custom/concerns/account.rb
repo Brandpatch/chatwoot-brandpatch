@@ -28,6 +28,11 @@ module Custom
       BRANDPATCH_INBOUND_CALLS_PAUSED_AT = 'brandpatch_inbound_calls_paused_at'
       BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL = 'brandpatch_inbound_calls_paused_until'
 
+      # [brandpatch] Agents who have to pass their training exam before they get
+      # customers again: { "user id" => epoch }. Unlike the pause above it is per
+      # agent and covers calls and chats. The call analysis pipeline sets it.
+      BRANDPATCH_TRAINING_PAUSED_AGENTS = 'brandpatch_training_paused_agents'
+
       included do
         has_many :brandpatch_custom_roles, class_name: 'Custom::CustomRole', foreign_key: :account_id,
                                           inverse_of: :account, dependent: :destroy_async
@@ -75,6 +80,41 @@ module Custom
 
           update!(settings: settings.except(BRANDPATCH_INBOUND_CALLS_PAUSED_AT, BRANDPATCH_INBOUND_CALLS_PAUSED_UNTIL))
         end
+      end
+
+      def brandpatch_training_paused_agents
+        settings.to_h[BRANDPATCH_TRAINING_PAUSED_AGENTS].to_h
+      end
+
+      def brandpatch_training_paused_ids
+        brandpatch_training_paused_agents.keys.map(&:to_i)
+      end
+
+      def brandpatch_training_paused?(user_id)
+        user_id.present? && brandpatch_training_paused_agents.key?(user_id.to_s)
+      end
+
+      # Pausing twice keeps the first date.
+      def brandpatch_pause_for_training!(user_id)
+        with_lock do
+          next if brandpatch_training_paused?(user_id)
+
+          brandpatch_save_training_paused!(brandpatch_training_paused_agents.merge(user_id.to_s => Time.current.to_i))
+        end
+      end
+
+      def brandpatch_resume_from_training!(user_id)
+        with_lock do
+          next unless brandpatch_training_paused?(user_id)
+
+          brandpatch_save_training_paused!(brandpatch_training_paused_agents.except(user_id.to_s))
+        end
+      end
+
+      private
+
+      def brandpatch_save_training_paused!(agents)
+        update!(settings: settings.to_h.merge(BRANDPATCH_TRAINING_PAUSED_AGENTS => agents))
       end
     end
   end

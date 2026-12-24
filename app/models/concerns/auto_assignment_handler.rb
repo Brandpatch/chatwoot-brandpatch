@@ -61,6 +61,13 @@ module AutoAssignmentHandler
     return false if assignee_agent_bot_id.present?
 
     # run only if assignee is blank or doesn't have access to inbox
-    assignee.blank? || inbox.members.exclude?(assignee)
+    assignee.blank? || inbox.members.exclude?(assignee) || customer_back_to_paused_agent?
+  end
+
+  # [brandpatch] A customer who writes again would go back to an agent who is
+  # paused until they pass their training exam. Only when nobody of the team did
+  # it: a paused agent still calls customers and practises on their own.
+  def customer_back_to_paused_agent?
+    !saved_change_to_id? && Current.user.nil? && account.brandpatch_training_paused?(assignee_id)
   end
 end
