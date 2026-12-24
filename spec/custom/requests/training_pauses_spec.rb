@@ -87,10 +87,12 @@ RSpec.describe 'Custom training pauses', type: :request do
 
     it 'lets them finish a call that was already theirs' do
       call = waiting_call
-      call.update!(current_ring_agent: agent)
+      # With the caller's arrival on record, the pickup does not ask Twilio for it.
+      call.update!(current_ring_agent: agent, meta: { 'caller_joined_at' => Time.current.to_i })
       pick_up(call, agent)
 
       expect(response).to have_http_status(:success)
+      expect(call.reload.accepted_by_agent_id).to eq(agent.id)
     end
   end
 
