@@ -5,6 +5,8 @@ module Custom
     module V1
       module Accounts
         class ConferenceController < ::Api::V1::Accounts::BaseController
+          TRAINING_PAUSE_MESSAGE = 'Estás en pausa hasta aprobar tu examen. Practica en la bandeja Training.'
+
           before_action :set_voice_inbox_for_conference
           rescue_from CustomExceptions::CallAlreadyAccepted, with: :render_call_conflict
           rescue_from CustomExceptions::CallAlreadyEnded, with: :render_call_conflict
@@ -20,6 +22,8 @@ module Custom
 
           def create
             call = resolve_call!
+            return render_training_pause if paused_for_training?(call)
+
             conference_service = Custom::Voice::Provider::Twilio::ConferenceService.new(call: call)
             conference_sid = conference_service.ensure_conference_sid
             conference_service.mark_agent_joined(user: current_user)
@@ -83,6 +87,18 @@ module Custom
 
           def reject_released_pickup!(call)
             raise CustomExceptions::CallAlreadyEnded if Custom::Voice::AgentJoinCheck.released?(call, Current.user.id)
+          end
+
+          # The router no longer rings them, but any member can also pick up a
+          # waiting call from its conversation. Calls they make, the practice
+          # ones first of all, and a call that is already theirs go through.
+          def paused_for_training?(call)
+            call.incoming? && [call.accepted_by_agent_id, call.current_ring_agent_id].exclude?(Current.user.id) &&
+              Current.account.brandpatch_training_paused?(Current.user.id)
+          end
+
+          def render_training_pause
+            render json: { error: TRAINING_PAUSE_MESSAGE }, status: :conflict
           end
 
           def render_call_conflict(error)
