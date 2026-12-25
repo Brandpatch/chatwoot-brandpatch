@@ -211,6 +211,12 @@ export default {
       }),
     },
     {
+      path: frontendURL('accounts/:accountId/handoff-follow-ups'),
+      name: 'handoff_follow_ups',
+      meta: { permissions: CONVERSATION_PERMISSIONS },
+      component: () => import('./HandoffFollowUps.vue'),
+    },
+    {
       path: frontendURL('accounts/:accountId/participating/conversations'),
       name: 'conversation_participating',
       meta: {

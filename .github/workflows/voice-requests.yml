@@ -12,6 +12,7 @@ on:
       - 'spec/custom/twilio/**'
       - 'spec/services/twilio/**'
       - 'config/schedule.yml'
+      - 'config/sidekiq.yml'
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'
@@ -20,6 +21,12 @@ on:
       - 'app/services/auto_assignment/**'
       - 'app/models/concerns/auto_assignment_handler.rb'
       - 'spec/custom/requests/training_pauses_spec.rb'
+      - 'custom/app/models/custom/conversation.rb'
+      - 'custom/app/**/handoff_*'
+      - 'spec/custom/**/handoff_*'
+      - 'db/migrate/*handoff*'
+      - 'app/javascript/dashboard/**/HandoffFollowUps*'
+      - 'app/javascript/dashboard/api/handoffFollowUps.js'
 permissions:
   contents: read
 jobs:
@@ -59,6 +66,8 @@ jobs:
         run: bundle exec rspec spec/custom/voice/conference_service_spec.rb spec/custom/voice/agent_join_check_spec.rb --format documentation
       - name: Exercise handoff, agent leg and callback requests
         run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb --format documentation
+      - name: Verify pending handoffs and staff assignment
+        run: bundle exec rspec spec/custom/requests/handoff_follow_ups_spec.rb spec/custom/jobs/handoff_assignment_job_spec.rb
       - name: Keep agents paused for training out of calls and chats
         run: >-
           bundle exec rspec spec/custom/requests/training_pauses_spec.rb spec/custom/requests/dialer_calls_spec.rb
@@ -69,3 +78,19 @@ jobs:
           spec/services/twilio/incoming_message_service_spec.rb
           spec/services/twilio/incoming_message_service_concurrency_spec.rb
           spec/services/twilio/delivery_status_service_spec.rb
+
+  follow-up-page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Check handoff list, refresh and account changes
+        run: pnpm test app/javascript/dashboard/routes/dashboard/conversation/specs/HandoffFollowUps.spec.js
