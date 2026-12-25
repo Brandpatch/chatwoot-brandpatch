@@ -1,4 +1,26 @@
 {
+  "HANDOFF_FOLLOW_UP": {
+    "TITLE": "Handoff follow-up",
+    "DESCRIPTION": "Open conversations waiting for staff after an AI handoff. A sent staff reply or a connected staff call counts as follow-up. It does not confirm resolution.",
+    "REFRESH": "Refresh",
+    "LOADING": "Checking for handoffs…",
+    "ERROR": "Couldn’t load handoffs. Refresh to try again.",
+    "EMPTY": "No handoffs are waiting for staff in your conversations.",
+    "COVERAGE": "Showing {shown} of {total} waiting, oldest first. {unassigned} unassigned in total. Updates every minute.",
+    "CONVERSATION": "Conversation",
+    "INBOX": "Inbox",
+    "INBOX_NUMBER": "Inbox #{id}",
+    "CHANNEL": "Channel",
+    "CHAT": "Chat",
+    "MISSED_CALLS": "1 missed call | {count} missed calls",
+    "OWNER": "Owner",
+    "ASSIGNED": "Assigned",
+    "UNASSIGNED": "Unassigned",
+    "WAITING": "Waiting",
+    "MINUTES": "{minutes}m",
+    "HOURS": "{hours}h {minutes}m",
+    "LESS_THAN_MINUTE": "Under a minute"
+  },
   "CHAT_LIST": {
     "LOADING": "Fetching conversations",
     "LOAD_MORE_CONVERSATIONS": "Load more conversations",

@@ -2,7 +2,7 @@
 
 # Both a "completed" provider status and a dashboard click can be recorded
 # without an agent joining the caller. Review this independently of permission
-# to dial. This path only writes a private note and the call's own evidence.
+# to dial. An unconfirmed transfer also queues a staff ownership check.
 class Custom::Voice::AiHandoffFollowUp
   def self.applies?(call)
     call.twilio? && call.incoming? && call.terminal? &&
@@ -20,23 +20,33 @@ class Custom::Voice::AiHandoffFollowUp
       next unless self.class.applies?(call)
       next if call.meta.dig('ai', 'handoff_outcome')
 
-      joined = call.status == 'completed' && call.verified_agent_join?
-      outcome = joined ? 'connected' : 'unconfirmed'
-      attributes = { handoff_outcome: outcome }
-      attributes[:status] = 'transferred' if call.ai_resultado == 'traspasada'
-      queued_at = call.meta['queued_at']
-      finish = joined ? call.accepted_broadcast_at : call.ended_at
-      attributes[:handoff_wait_seconds] = [finish.to_i - queued_at.to_i, 0].max if queued_at && finish
-      attributes[:handoff_note_id] = review_note!.id unless joined
-      call.merge_ai!(attributes)
-      !joined
+      review_transfer
     end
-    call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind) if reviewed
+    return unless reviewed
+
+    Custom::HandoffAssignmentJob.schedule(call.conversation_id, call.created_at, call_id: call.id)
+    call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
   end
 
   private
 
   attr_reader :call
+
+  def review_transfer
+    joined = call.status == 'completed' && call.verified_agent_join?
+    attributes = { handoff_outcome: joined ? 'connected' : 'unconfirmed' }
+    attributes[:status] = 'transferred' if call.ai_resultado == 'traspasada'
+    elapsed = wait_seconds(joined)
+    attributes[:handoff_wait_seconds] = elapsed if elapsed
+    attributes[:handoff_note_id] = review_note!.id unless joined
+    call.merge_ai!(attributes)
+    !joined
+  end
+
+  def wait_seconds(joined)
+    finish = joined ? call.accepted_broadcast_at : call.ended_at
+    [finish.to_i - call.meta['queued_at'].to_i, 0].max if finish && call.meta['queued_at']
+  end
 
   # Update the original prompt note if present. Do not assign a paused
   # teammate, reopen a resolved conversation, or imply consent to call.

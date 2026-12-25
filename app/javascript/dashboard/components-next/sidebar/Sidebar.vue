@@ -433,6 +433,12 @@ const menuItems = computed(() => {
           to: accountScopedRoute('conversation_unattended'),
         },
         {
+          name: 'Handoff follow-up',
+          label: t('HANDOFF_FOLLOW_UP.TITLE'),
+          icon: 'i-lucide-list-clock',
+          to: accountScopedRoute('handoff_follow_ups'),
+        },
+        {
           name: 'Folders',
           label: t('SIDEBAR.CUSTOM_VIEWS_FOLDER'),
           icon: 'i-lucide-folder',

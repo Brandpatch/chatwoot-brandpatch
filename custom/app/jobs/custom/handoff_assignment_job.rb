@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+
+# V1 normally tries only as a conversation opens. If everyone was offline,
+# give that same inbox another chance, without creating a ticket or dialing.
+class Custom::HandoffAssignmentJob < ApplicationJob
+  queue_as :default
+
+  def self.schedule(conversation_id, source_at, call_id: nil)
+    set(wait: 2.minutes).perform_later(conversation_id, source_at, call_id: call_id)
+  rescue StandardError => e
+    # The handoff is already committed. Keep it visible in the staff queue,
+    # and don't cause a bot or provider to retry a successful transfer.
+    Rails.logger.error "Handoff assignment enqueue failed for conversation #{conversation_id}: #{e.class}"
+  end
+
+  def perform(conversation_id, source_at, call_id: nil)
+    return if source_at < 12.hours.ago
+
+    thread = ::Conversation.find_by(id: conversation_id)
+    return unless thread
+
+    retry_later = thread.with_lock { retry_needed?(thread, source_at, call_id) }
+    self.class.set(wait: 10.minutes).perform_later(conversation_id, source_at, call_id: call_id) if retry_later
+  end
+
+  private
+
+  def retry_needed?(thread, source_at, call_id)
+    return false unless eligible?(thread, source_at) && assignment_enabled?(thread)
+    return false unless current_source?(thread, source_at, call_id)
+
+    item = Custom::Conversations::HandoffFollowUps.new(thread.account).for_thread(thread)
+    return false unless item
+    return true if item[:missed_calls].positive? && thread.account.brandpatch_inbound_calls_paused?
+
+    !assign(thread)
+  end
+
+  def eligible?(thread, source_at)
+    return false unless thread.open? && (thread.status_changed_at || thread.created_at) <= source_at
+    return false if [thread.assignee_id, thread.team_id, thread.assignee_agent_bot_id].any?
+
+    thread.brandpatch_assignment_changed_at.nil? || thread.brandpatch_assignment_changed_at < source_at
+  end
+
+  def assignment_enabled?(thread)
+    return false unless thread.account.active? && !thread.contact.blocked? && thread.inbox.account_id == thread.account_id
+
+    # V2 already schedules periodic assignment using its own policy/limits.
+    thread.inbox.enable_auto_assignment? && !thread.inbox.auto_assignment_v2_enabled?
+  end
+
+  def current_source?(thread, source_at, call_id)
+    return thread.brandpatch_bot_handoff_at == source_at unless call_id
+
+    # Only the latest miss owns the retry. A failed callback is not contact.
+    call = Custom::Call.twilio.incoming.where(account_id: thread.account_id, conversation_id: thread.id,
+                                              inbox_id: thread.inbox_id, contact_id: thread.contact_id)
+                       .where("meta #>> '{ai,handoff_outcome}' = 'unconfirmed'").order(created_at: :desc, id: :desc).first
+    call&.id == call_id && call.created_at == source_at && call.terminal?
+  end
+
+  def assign(thread)
+    return false if Custom::Call.active.exists?(account_id: thread.account_id, conversation_id: thread.id)
+
+    service = AutoAssignment::AgentAssignmentService.new(conversation: thread, allowed_agent_ids: thread.inbox.member_ids_with_assignment_capacity)
+    return false unless service.assign_under_lock
+
+    thread.save!
+  end
+end

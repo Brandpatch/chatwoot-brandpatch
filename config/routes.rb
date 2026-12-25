@@ -596,6 +596,7 @@ Rails.application.routes.draw do
           resources :accounts do
             scope module: :accounts do
               resources :custom_roles, only: [:index, :create, :show, :update, :destroy]
+              resources :handoff_follow_ups, only: [:index]
               resources :calls, only: [:index], controller: 'calls' do
                 get :csv, on: :collection
               end
