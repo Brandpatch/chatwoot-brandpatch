@@ -100,9 +100,20 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
       expect(conversation.reload.assignee).to be_nil
     end
 
-    it 'stops at the retry horizon' do
+    it 'checks less often overnight and assigns when staff return the next day' do
+      travel 16.hours
+      expect { retry_chat }.to have_enqueued_job(described_class).at(30.minutes.from_now).once
       travel 12.hours
+      online[agent.id.to_s] = 'online'
+      expect { retry_chat }.to change { conversation.reload.assignee }.from(nil).to(agent)
+    end
+
+    it 'keeps older handoffs visible without assigning or retrying after two days' do
+      travel 48.hours
+      online[agent.id.to_s] = 'online'
       expect { retry_chat }.not_to have_enqueued_job(described_class)
+      expect(conversation.reload.assignee).to be_nil
+      expect(Custom::Conversations::HandoffFollowUps.new(account).for_user(agent)[:total]).to eq(1)
     end
 
     it 'does not bypass V2 or enqueue a bulk scan if assignment mode changed' do

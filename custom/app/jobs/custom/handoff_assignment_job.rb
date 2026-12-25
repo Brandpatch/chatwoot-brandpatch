@@ -5,6 +5,10 @@
 class Custom::HandoffAssignmentJob < ApplicationJob
   queue_as :default
 
+  # Leave time for an overnight or holiday closure. After the retry window
+  # the row remains visible until staff follow up or close the conversation.
+  RETRY_WINDOW = 48.hours
+
   def self.schedule(conversation_id, source_at, call_id: nil)
     set(wait: 2.minutes).perform_later(conversation_id, source_at, call_id: call_id)
   rescue StandardError => e
@@ -14,13 +18,16 @@ class Custom::HandoffAssignmentJob < ApplicationJob
   end
 
   def perform(conversation_id, source_at, call_id: nil)
-    return if source_at < 12.hours.ago
+    return if source_at < RETRY_WINDOW.ago
 
     thread = ::Conversation.find_by(id: conversation_id)
     return unless thread
 
     retry_later = thread.with_lock { retry_needed?(thread, source_at, call_id) }
-    self.class.set(wait: 10.minutes).perform_later(conversation_id, source_at, call_id: call_id) if retry_later
+    return unless retry_later
+
+    delay = source_at < 12.hours.ago ? 30.minutes : 10.minutes
+    self.class.set(wait: delay).perform_later(conversation_id, source_at, call_id: call_id)
   end
 
   private
