@@ -51,7 +51,7 @@ RSpec.describe 'Custom handoff follow-ups', type: :request do
     missed_call
 
     expect(follow_ups).to eq(
-      'total' => 2, 'unassigned' => 1,
+      'assignment_retries' => false, 'total' => 2, 'unassigned' => 1,
       'items' => [
         { 'display_id' => conversation.display_id, 'inbox_id' => inbox.id, 'assignee_id' => nil, 'team_id' => team.id,
           'waiting_since' => first, 'chat' => true, 'missed_calls' => 2 },
@@ -59,6 +59,17 @@ RSpec.describe 'Custom handoff follow-ups', type: :request do
           'waiting_since' => other.status_changed_at.to_i, 'chat' => true, 'missed_calls' => 0 }
       ]
     )
+  end
+
+  it 'keeps staff visibility independent of retry eligibility and reports the current switch' do
+    report_handoff(conversation)
+    Custom::Conversations::HandoffRetries.enable!(account)
+    expect(follow_ups).to include('assignment_retries' => true, 'total' => 1)
+    account.enable_features!('assignment_v2')
+    expect(follow_ups).to include('assignment_retries' => false, 'total' => 1)
+    Custom::Conversations::HandoffRetries.disable!(account)
+    account.disable_features!('assignment_v2')
+    expect(follow_ups).to include('assignment_retries' => false, 'total' => 1)
   end
 
   it 'counts the entire queue while returning only the 100 oldest cases' do
@@ -148,7 +159,7 @@ RSpec.describe 'Custom handoff follow-ups', type: :request do
     expect(follow_ups).to include('total' => 1, 'unassigned' => 1, 'items' => [include('display_id' => conversation.display_id)])
     role = Custom::CustomRole.create!(account: account, name: 'Participants', permissions: ['conversation_participating_manage'])
     account.account_users.find_by!(user: agent).update!(brandpatch_custom_role: role)
-    expect(follow_ups).to eq('total' => 0, 'unassigned' => 0, 'items' => [])
+    expect(follow_ups).to eq('assignment_retries' => false, 'total' => 0, 'unassigned' => 0, 'items' => [])
   end
 
   it 'refuses a staff member of another account' do

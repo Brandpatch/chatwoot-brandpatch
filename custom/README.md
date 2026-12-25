@@ -709,6 +709,56 @@ Reanudar con el cliente en espera y confirmar que solo suena un agente y que
 ambas partes se oyen. Repetir con el equipo disponible desde el principio.
 La configuración de devolución de llamadas es independiente de esta prueba.
 
+### Seguimiento de traspasos pendientes
+
+**Conversations → Handoff follow-up** muestra las conversaciones abiertas
+que el usuario puede consultar. Agrupa los chats transferidos y las llamadas
+que terminaron sin una conexión confirmada con el equipo. Muestra las
+100 conversaciones más antiguas, el total y cuántas siguen sin agente.
+Una asignación a un equipo puede seguir sin agente individual.
+
+La fila desaparece cuando alguien responde públicamente, se completa una
+llamada con conexión verificada o se cierra la conversación. Si la entrega del
+mensaje falla, el caso abierto vuelve a aparecer. El seguimiento se limita al
+mismo hilo. Confirmar aparte con el cliente si se solucionó el problema.
+
+Los reintentos de asignación vienen **apagados por cuenta**. El panel, la
+asignación normal y las notas de llamadas perdidas siguen disponibles.
+Para probar en desarrollo, verificar que la migración `20261225053000`
+terminó y que el nuevo Sidekiq consume la cola `handoff_assignment`. Esperar
+al final del despliegue antes de habilitar una cuenta V1 en la consola de Rails.
+Usar exclusivamente el ID de la cuenta elegida.
+
+```ruby
+account = Account.find(ID)
+retries = Custom::Conversations::HandoffRetries
+retries.enable!(account)
+retries.enabled?(account.reload)
+```
+
+- Con un buzón de prueba en asignación automática y sin agentes disponibles,
+  comprobar que un nuevo traspaso queda visible. Al volver un agente elegible,
+  verificar que se le asigna una sola vez. La asignación puede generar las
+  notificaciones habituales al equipo. Este trabajo no llama ni escribe al cliente.
+- El primer intento espera dos minutos. Los siguientes esperan diez minutos
+  durante las primeras doce horas y luego treinta minutos hasta las 48 horas.
+  El panel conserva los casos pendientes después de ese plazo. Se respetan la
+  asignación manual, los equipos y el cierre. Los buzones V2 conservan su
+  propio programador. Revisar la línea si está en pausa antes de esperar
+  que se asigne una llamada perdida.
+- Para detener los reintentos sin reiniciar, ejecutar
+  `Custom::Conversations::HandoffRetries.disable!(account)` y verificar
+  `Custom::Conversations::HandoffRetries.enabled?(account.reload)` en `false`.
+  Las asignaciones confirmadas se conservan. La desactivación espera a que
+  termine cualquier asignación en curso. Volver a habilitar la cuenta inicia
+  una ventana nueva. Quedan fuera los chats transferidos y las llamadas
+  iniciadas antes de la activación.
+- Antes de volver a una versión anterior, desactivar los reintentos en las
+  cuentas habilitadas. Conservar las dos columnas de fecha y la cola dedicada.
+  El consumidor anterior ignora esa cola. Cuando vuelva una versión compatible,
+  los trabajos pendientes comprueban de nuevo la cuenta y la fecha antes de
+  actuar. Evitar moverlos a `default` o vaciar Redis.
+
 ### Pausa de un agente hasta aprobar su examen
 
 `/custom/api/v1/accounts/:account_id/training_pauses` (solo administradores):

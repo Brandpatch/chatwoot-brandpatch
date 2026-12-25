@@ -9,7 +9,9 @@ const route = reactive({ params: { accountId: 7 } });
 vi.mock('vue-router', () => ({ useRoute: () => route }));
 
 const get = vi.fn();
-const empty = { data: { total: 0, unassigned: 0, items: [] } };
+const empty = {
+  data: { total: 0, unassigned: 0, items: [], assignment_retries: false },
+};
 const openPage = () =>
   mount(HandoffFollowUps, {
     global: {
@@ -69,6 +71,7 @@ describe('Handoff follow-up', () => {
       data: {
         total: 105,
         unassigned: 11,
+        assignment_retries: true,
         items: [
           first,
           {
@@ -85,6 +88,7 @@ describe('Handoff follow-up', () => {
             inbox_id: 26,
             missed_calls: 0,
           },
+          { ...first, display_id: 45, team_id: 1 },
         ],
       },
     });
@@ -97,8 +101,9 @@ describe('Handoff follow-up', () => {
       '/custom/api/v1/accounts/7/handoff_follow_ups',
       expect.any(Object)
     );
-    expect(wrapper.text()).toContain('3 of 105');
+    expect(wrapper.text()).toContain('4 of 105');
     expect(wrapper.text()).toContain('11 unassigned');
+    expect(wrapper.text()).toContain('up to 48 hours');
     const rows = wrapper.findAll('tbody tr');
     expect(rows[0].text()).toContain('1h 5m');
     expect(rows[0].text()).toContain('Chat');
@@ -115,6 +120,7 @@ describe('Handoff follow-up', () => {
     expect(rows[2].text()).toContain('Assigned');
     expect(rows[2].text()).toContain('Inbox #26');
     expect(rows[2].text()).not.toContain('missed call');
+    expect(rows[3].text()).toContain('Team only');
   });
 
   it('retries errors manually and pauses polling outside the visible page', async () => {
@@ -125,6 +131,7 @@ describe('Handoff follow-up', () => {
     await wrapper.get('button').trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('No handoffs');
+    expect(wrapper.text()).toContain('Extra assignment retries are off');
     await vi.advanceTimersByTimeAsync(60000);
     expect(get).toHaveBeenCalledTimes(3);
     await changeVisibility('hidden');
@@ -163,6 +170,7 @@ describe('Handoff follow-up', () => {
       '/custom/api/v1/accounts/8/handoff_follow_ups'
     );
     expect(wrapper.text()).not.toContain('No handoffs');
+    expect(wrapper.text()).not.toContain('Extra assignment retries are off');
     finish(empty);
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toContain('Couldn’t load');

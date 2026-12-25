@@ -2,7 +2,7 @@
 
 # Both a "completed" provider status and a dashboard click can be recorded
 # without an agent joining the caller. Review this independently of permission
-# to dial. An unconfirmed transfer also queues a staff ownership check.
+# to dial. Opted-in accounts can also retry staff assignment after a miss.
 class Custom::Voice::AiHandoffFollowUp
   def self.applies?(call)
     call.twilio? && call.incoming? && call.terminal? &&

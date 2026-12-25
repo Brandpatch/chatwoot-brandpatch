@@ -12,6 +12,7 @@ on:
       - 'spec/custom/twilio/**'
       - 'spec/services/twilio/**'
       - 'config/schedule.yml'
+      - 'config/sidekiq.yml'
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'

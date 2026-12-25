@@ -9,13 +9,40 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
   let(:inbox) { create(:channel_twilio_sms, :with_voice, account: account).inbox }
   let(:agent) { create(:user, account: account, role: :agent) }
   let(:online) { {} }
+  let(:opted_in_account) { account }
+  let(:retries) { Custom::Conversations::HandoffRetries }
 
   around { |example| freeze_time { example.run } }
 
   before do
+    retries.enable!(opted_in_account) if opted_in_account
     inbox.update!(enable_auto_assignment: true)
     create(:inbox_member, inbox: inbox, user: agent)
     allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id) { online.dup }
+  end
+
+  it 'keeps retries off the shared queues used by workers from earlier releases' do
+    config = ERB.new(Rails.root.join('config/sidekiq.yml').read).result
+    expect(described_class.queue_name).to eq('handoff_assignment')
+    expect(YAML.safe_load(config, permitted_classes: [Symbol]).fetch(:queues)).to include(described_class.queue_name)
+  end
+
+  it 'does not arm future retries on V2 accounts' do
+    retries.disable!(account)
+    account.enable_features!('assignment_v2')
+    expect { retries.enable!(account) }.to raise_error(ArgumentError, /V1 assignment/)
+    account.disable_features!('assignment_v2')
+    expect(retries.enabled?(account)).to be(false)
+  end
+
+  it 'preserves active handoffs on repeated opt-in and unrelated account settings on opt-out' do
+    started = Time.current
+    account.brandpatch_pause_inbound_calls!
+    travel 1.minute
+    retries.enable!(account)
+    expect(retries.enabled?(account.reload, started)).to be(true)
+    retries.disable!(account)
+    expect(account.reload).to be_brandpatch_inbound_calls_paused
   end
 
   context 'when a chat bot hands off with nobody online' do
@@ -34,6 +61,58 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
 
     def retry_chat
       described_class.perform_now(conversation.id, source_at)
+    end
+
+    context 'without account opt-in' do
+      let(:opted_in_account) { create(:account) }
+
+      it 'keeps the handoff visible while another account has retries on' do
+        expect(described_class).not_to have_been_enqueued
+        expect(Custom::Conversations::HandoffFollowUps.new(account).for_user(agent)).to include(assignment_retries: false, total: 1)
+        online[agent.id.to_s] = 'online'
+        expect { retry_chat }.not_to have_enqueued_job(described_class)
+        expect(conversation.reload.assignee).to be_nil
+      end
+
+      it 'does not replay older handoffs when retries are enabled later' do
+        retries.enable!(account)
+        expect { described_class.schedule(conversation.id, source_at) }.not_to have_enqueued_job(described_class)
+      end
+    end
+
+    it 'rechecks the switch at execution, including after a disable and re-enable' do
+      retries.disable!(account)
+      online[agent.id.to_s] = 'online'
+      expect { perform_enqueued_jobs(only: described_class, at: Time.current) }.not_to have_enqueued_job(described_class)
+      expect(conversation.reload.assignee).to be_nil
+
+      retries.enable!(account)
+      expect { retry_chat }.not_to have_enqueued_job(described_class)
+      expect(conversation.reload.assignee).to be_nil
+    end
+
+    it 'rechecks the switch if staff disable it between the worker check and a delayed retry' do
+      allow(described_class).to receive(:schedule).and_wrap_original do |schedule, *args, **options|
+        retries.disable!(account)
+        schedule.call(*args, **options)
+      end
+
+      expect { retry_chat }.not_to have_enqueued_job(described_class)
+      expect(retries.enabled?(account.reload)).to be(false)
+    end
+
+    it 'fails closed for malformed activation settings' do
+      account.update!(settings: account.settings.to_h.merge('brandpatch_handoff_retries_since' => 'invalid'))
+      online[agent.id.to_s] = 'online'
+      expect { retry_chat }.not_to have_enqueued_job(described_class)
+      expect(conversation.reload.assignee).to be_nil
+    end
+
+    it 'leaves the initial handoff intact but lets the worker retry a failed reschedule' do
+      allow(retries).to receive(:schedulable?).and_raise(ActiveRecord::ConnectionNotEstablished)
+      expect { described_class.schedule(conversation.id, source_at) }.not_to raise_error
+      expect { retry_chat }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+      expect(conversation.reload.assignee).to be_nil
     end
 
     it 'retries until an eligible member is online and leaves an assigned conversation alone on redelivery' do
@@ -138,6 +217,18 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
       described_class.perform_now(conversation.id, call.created_at, call_id: call.id)
     end
 
+    context 'without account opt-in' do
+      let(:opted_in_account) { nil }
+
+      it 'still records and shows a missed call, without scheduling or assigning' do
+        expect { Custom::Voice::AiHandoffFollowUp.new(call).perform }.not_to have_enqueued_job(described_class)
+        expect(call.reload.meta['ai']).to include('handoff_outcome' => 'unconfirmed', 'handoff_note_id' => be_present)
+        expect(Custom::Conversations::HandoffFollowUps.new(account).for_thread(conversation)).to include(missed_calls: 1)
+        expect { retry_voice }.not_to have_enqueued_job(described_class)
+        expect(conversation.reload.assignee).to be_nil
+      end
+    end
+
     it 'enqueues once on a missed transfer and assigns follow-up without a ring, callback or answered credit' do
       expect { 2.times { Custom::Voice::AiHandoffFollowUp.new(call).perform } }.to have_enqueued_job(described_class).once
       travel 5.minutes
@@ -161,6 +252,12 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
       call.update!(accepted_by_agent: agent, started_at: Time.current, accepted_broadcast_at: Time.current.to_i)
       expect { Custom::Voice::AiHandoffFollowUp.new(call).perform }.not_to have_enqueued_job(described_class)
       expect(call.reload.meta.dig('ai', 'handoff_outcome')).to eq('connected')
+    end
+
+    it 'does not schedule an already owned voice transfer' do
+      conversation.update!(assignee: agent)
+      expect { Custom::Voice::AiHandoffFollowUp.new(call).perform }.not_to have_enqueued_job(described_class)
+      expect(Custom::Conversations::HandoffFollowUps.new(account).for_thread(conversation)).to include(missed_calls: 1, assignee_id: agent.id)
     end
 
     it 'stops after a public reply from a person' do

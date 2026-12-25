@@ -3,15 +3,20 @@
 # V1 normally tries only as a conversation opens. If everyone was offline,
 # give that same inbox another chance, without creating a ticket or dialing.
 class Custom::HandoffAssignmentJob < ApplicationJob
-  queue_as :default
+  queue_as :handoff_assignment
 
   # Leave time for an overnight or holiday closure. After the retry window
   # the row remains visible until staff follow up or close the conversation.
   RETRY_WINDOW = 48.hours
 
-  def self.schedule(conversation_id, source_at, call_id: nil)
-    set(wait: 2.minutes).perform_later(conversation_id, source_at, call_id: call_id)
+  def self.schedule(conversation_id, source_at, call_id: nil, retry_in: nil)
+    return unless Custom::Conversations::HandoffRetries.schedulable?(conversation_id, source_at)
+
+    set(wait: retry_in || 2.minutes).perform_later(conversation_id, source_at, call_id: call_id)
   rescue StandardError => e
+    # A worker can safely retry a failed reschedule via Sidekiq.
+    raise if retry_in
+
     # The handoff is already committed. Keep it visible in the staff queue,
     # and don't cause a bot or provider to retry a successful transfer.
     Rails.logger.error "Handoff assignment enqueue failed for conversation #{conversation_id}: #{e.class}"
@@ -27,13 +32,13 @@ class Custom::HandoffAssignmentJob < ApplicationJob
     return unless retry_later
 
     delay = source_at < 12.hours.ago ? 30.minutes : 10.minutes
-    self.class.set(wait: delay).perform_later(conversation_id, source_at, call_id: call_id)
+    self.class.schedule(conversation_id, source_at, call_id: call_id, retry_in: delay)
   end
 
   private
 
   def retry_needed?(thread, source_at, call_id)
-    return false unless eligible?(thread, source_at) && assignment_enabled?(thread)
+    return false unless eligible?(thread, source_at) && assignment_enabled?(thread, source_at)
     return false unless current_source?(thread, source_at, call_id)
 
     queue = Custom::Conversations::HandoffFollowUps.new(thread.account)
@@ -51,11 +56,14 @@ class Custom::HandoffAssignmentJob < ApplicationJob
     thread.brandpatch_assignment_changed_at.nil? || thread.brandpatch_assignment_changed_at < source_at
   end
 
-  def assignment_enabled?(thread)
-    return false unless thread.account.active? && !thread.contact.blocked? && thread.inbox.account_id == thread.account_id
+  def assignment_enabled?(thread, source_at)
+    # Serialize an assignment with an operator disabling the account. Other
+    # handoffs may read concurrently. The transaction ends before rescheduling.
+    account = ::Account.lock('FOR SHARE').find_by(id: thread.account_id)
+    return false unless Custom::Conversations::HandoffRetries.enabled?(account, source_at)
+    return false if thread.contact.blocked? || thread.inbox.account_id != thread.account_id
 
-    # V2 already schedules periodic assignment using its own policy/limits.
-    thread.inbox.enable_auto_assignment? && !thread.inbox.auto_assignment_v2_enabled?
+    thread.inbox.enable_auto_assignment?
   end
 
   def current_source?(thread, source_at, call_id)

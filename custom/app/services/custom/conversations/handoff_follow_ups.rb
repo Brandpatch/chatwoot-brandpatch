@@ -19,7 +19,8 @@ class Custom::Conversations::HandoffFollowUps
       pending.concat(for_threads(threads))
     end
 
-    { total: pending.size, unassigned: pending.count { |item| item[:assignee_id].nil? },
+    { assignment_retries: Custom::Conversations::HandoffRetries.enabled?(account),
+      total: pending.size, unassigned: pending.count { |item| item[:assignee_id].nil? },
       items: pending.min_by(LIMIT) { |item| [item[:waiting_since], item[:display_id]] } }
   end
 

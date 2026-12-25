@@ -57,7 +57,8 @@ watch(
   { immediate: true }
 );
 
-const owner = id => {
+const owner = (id, teamId) => {
+  if (!id && teamId) return t('HANDOFF_FOLLOW_UP.TEAM_ONLY');
   if (!id) return t('HANDOFF_FOLLOW_UP.UNASSIGNED');
   const agent = getAgent.value(id);
   return agent.available_name || agent.name || t('HANDOFF_FOLLOW_UP.ASSIGNED');
@@ -90,6 +91,13 @@ const waitTime = since => {
     </header>
     <p class="mt-2 mb-5 text-sm text-n-slate-11">
       {{ t('HANDOFF_FOLLOW_UP.DESCRIPTION') }}
+      <span v-if="queue" class="block">
+        {{
+          queue.assignment_retries
+            ? t('HANDOFF_FOLLOW_UP.RETRIES_ON')
+            : t('HANDOFF_FOLLOW_UP.RETRIES_OFF')
+        }}
+      </span>
     </p>
     <p v-if="failed" role="alert" class="text-n-ruby-11">
       {{ t('HANDOFF_FOLLOW_UP.ERROR') }}
@@ -164,7 +172,7 @@ const waitTime = since => {
                   t('HANDOFF_FOLLOW_UP.INBOX_NUMBER', { id: row.inbox_id })
                 }}
               </td>
-              <td>{{ owner(row.assignee_id) }}</td>
+              <td>{{ owner(row.assignee_id, row.team_id) }}</td>
             </tr>
           </tbody>
         </table>

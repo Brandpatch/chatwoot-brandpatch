@@ -23,6 +23,8 @@
   - action_mailbox_routing
   - low
   - scheduled_jobs
+  # An older worker restored during rollback cannot load the new job class.
+  - handoff_assignment
   - deferred
   - purgable
   - housekeeping
