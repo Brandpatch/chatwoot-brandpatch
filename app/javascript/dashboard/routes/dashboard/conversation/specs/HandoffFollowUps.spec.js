@@ -29,13 +29,21 @@ const openPage = () =>
 
 describe('Handoff follow-up', () => {
   let wrapper;
-  let visibility;
+  const changeVisibility = async value => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value,
+    });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    await flushPromises();
+  };
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    visibility = vi
-      .spyOn(document, 'visibilityState', 'get')
-      .mockReturnValue('visible');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
     vi.stubGlobal('axios', { get });
     route.params.accountId = 7;
   });
@@ -44,6 +52,7 @@ describe('Handoff follow-up', () => {
     wrapper?.unmount();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    delete document.visibilityState;
     vi.restoreAllMocks();
   });
 
@@ -118,13 +127,10 @@ describe('Handoff follow-up', () => {
     expect(wrapper.text()).toContain('No handoffs');
     await vi.advanceTimersByTimeAsync(60000);
     expect(get).toHaveBeenCalledTimes(3);
-    visibility.mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
+    await changeVisibility('hidden');
     await vi.advanceTimersByTimeAsync(120000);
     expect(get).toHaveBeenCalledTimes(3);
-    visibility.mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
-    await flushPromises();
+    await changeVisibility('visible');
     expect(get).toHaveBeenCalledTimes(4);
     wrapper.unmount();
     wrapper = null;

@@ -29,15 +29,16 @@ class Custom::HandoffAssignmentJob < ApplicationJob
     return false unless eligible?(thread, source_at) && assignment_enabled?(thread)
     return false unless current_source?(thread, source_at, call_id)
 
-    item = Custom::Conversations::HandoffFollowUps.new(thread.account).for_thread(thread)
-    return false unless item
+    queue = Custom::Conversations::HandoffFollowUps.new(thread.account)
+    item = queue.for_thread(thread)
+    return queue.awaiting_receipt?(thread, source_at) unless item
     return true if item[:missed_calls].positive? && thread.account.brandpatch_inbound_calls_paused?
 
     !assign(thread)
   end
 
   def eligible?(thread, source_at)
-    return false unless thread.open? && (thread.status_changed_at || thread.created_at) <= source_at
+    return false unless thread.open?
     return false if [thread.assignee_id, thread.team_id, thread.assignee_agent_bot_id].any?
 
     thread.brandpatch_assignment_changed_at.nil? || thread.brandpatch_assignment_changed_at < source_at
@@ -51,13 +52,20 @@ class Custom::HandoffAssignmentJob < ApplicationJob
   end
 
   def current_source?(thread, source_at, call_id)
-    return thread.brandpatch_bot_handoff_at == source_at unless call_id
+    return current_miss?(thread, source_at, call_id) if call_id
 
+    thread.brandpatch_bot_handoff_at == source_at && thread.status_changed_at == source_at
+  end
+
+  def current_miss?(thread, source_at, call_id)
     # Only the latest miss owns the retry. A failed callback is not contact.
     call = Custom::Call.twilio.incoming.where(account_id: thread.account_id, conversation_id: thread.id,
                                               inbox_id: thread.inbox_id, contact_id: thread.contact_id)
                        .where("meta #>> '{ai,handoff_outcome}' = 'unconfirmed'").order(created_at: :desc, id: :desc).first
-    call&.id == call_id && call.created_at == source_at && call.terminal?
+    return false unless call&.id == call_id && call.created_at == source_at
+
+    missed_at = call.missed_handoff_at
+    missed_at && missed_at >= (thread.status_changed_at || thread.created_at)
   end
 
   def assign(thread)

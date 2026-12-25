@@ -271,6 +271,14 @@ module Custom
     # a call asks this, so the two have to say the same thing.
     def answered? = accepted_by_agent_id.present? && status != 'rejected' && meta&.dig('ai', 'handoff_outcome') != 'unconfirmed'
 
+    # A voice message can reopen a snoozed conversation just after the call
+    # row was created. The miss belongs to the episode in which it ended.
+    def missed_handoff_at
+      return unless twilio? && incoming? && terminal? && meta.dig('ai', 'handoff_outcome') == 'unconfirmed'
+
+      [created_at, Time.zone.at(ended_at.to_i)].max
+    end
+
     # Both provider events must fall inside the transfer. The dashboard
     # needs this before close, even while the call is still in progress.
     # The delayed follow-up still requires a completed call.

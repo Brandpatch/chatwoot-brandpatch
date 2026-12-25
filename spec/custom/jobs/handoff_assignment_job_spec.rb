@@ -58,6 +58,17 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
       expect(conversation.reload.assignee).to be_nil
     end
 
+    it 'checks the outcome of a sent WhatsApp reply before retiring an unowned handoff' do
+      reply = create(:message, account: account, conversation: conversation, sender: agent, message_type: :outgoing, status: :sent)
+      online[agent.id.to_s] = 'online'
+      expect { retry_chat }.to have_enqueued_job(described_class).at(10.minutes.from_now).once
+      expect(conversation.reload.assignee).to be_nil
+
+      reply.update!(status: :failed)
+      expect { retry_chat }.to change { conversation.reload.assignee }.from(nil).to(agent)
+      expect(conversation.messages.outgoing.where(private: false).count).to eq(1)
+    end
+
     it 'does not revive a resolved episode when the conversation reopens' do
       conversation.resolved!
       conversation.open!
@@ -147,6 +158,20 @@ RSpec.describe Custom::HandoffAssignmentJob, type: :job do # rubocop:disable RSp
       create(:message, account: account, conversation: conversation, sender: agent, message_type: :outgoing)
       retry_voice
       expect(conversation.reload.assignee).to be_nil
+    end
+
+    it 'includes a call created before its voice message reopens the snoozed thread' do
+      conversation.update!(status: :snoozed, snoozed_until: 1.hour.from_now)
+      call.update!(status: 'ringing', ended_at: nil)
+      travel 1.second
+      Custom::Voice::CallMessageBuilder.new(call).perform!
+      expect(conversation.reload).to be_open
+      expect(conversation.status_changed_at).to be > call.created_at
+
+      travel 1.minute
+      call.update!(status: 'no_answer', ended_at: Time.current.to_i)
+      Custom::Voice::AiHandoffFollowUp.new(call).perform
+      expect { retry_voice }.to change { conversation.reload.assignee }.from(nil).to(agent)
     end
 
     it 'gives the newest miss the retry, even after an unsuccessful return attempt' do

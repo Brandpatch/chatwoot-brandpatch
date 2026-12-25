@@ -27,6 +27,15 @@ class Custom::Conversations::HandoffFollowUps
     for_threads([thread]).first
   end
 
+  # A sent WhatsApp message can still fail. Keep checking a previously
+  # unowned handoff, without assigning while the receipt is outstanding.
+  def awaiting_receipt?(thread, source_at)
+    return false unless thread.inbox.twilio? || thread.inbox.whatsapp?
+
+    staff_messages([thread.id]).where(created_at: source_at..).order(created_at: :desc, id: :desc)
+                               .find { |message| !message.deleted && message.human_response? }&.sent?
+  end
+
   private
 
   attr_reader :account
@@ -52,19 +61,22 @@ class Custom::Conversations::HandoffFollowUps
   def call_history(ids)
     Custom::Call.twilio.where(account_id: account.id, conversation_id: ids).joins(:conversation)
                 .where('calls.inbox_id = conversations.inbox_id AND calls.contact_id = conversations.contact_id')
-                .where('calls.created_at >= COALESCE(conversations.status_changed_at, conversations.created_at)')
+                .where('calls.updated_at >= COALESCE(conversations.status_changed_at, conversations.created_at)')
                 .select(:id, :conversation_id, :provider, :direction, :status, :meta, :created_at, :updated_at, :started_at, :accepted_by_agent_id)
                 .group_by(&:conversation_id)
   end
 
+  def staff_messages(ids)
+    ::Message.outgoing.where(account_id: account.id, conversation_id: ids, private: false, sender_type: ['User', nil])
+             .where.not(status: :failed).where.not(content_type: :voice_call).joins(:conversation)
+             .where('messages.inbox_id = conversations.inbox_id')
+             .where('messages.created_at >= COALESCE(conversations.status_changed_at, conversations.created_at)')
+             .select(:id, :conversation_id, :sender_id, :sender_type, :created_at, :content_attributes,
+                     :status, :additional_attributes, :message_type, :content_type).preload(:sender)
+  end
+
   def last_replies(ids)
-    messages = ::Message.outgoing.where(account_id: account.id, conversation_id: ids, private: false, sender_type: ['User', nil])
-                        .where.not(status: :failed).where.not(content_type: :voice_call).joins(:conversation)
-                        .where('messages.inbox_id = conversations.inbox_id')
-                        .where('messages.created_at >= COALESCE(conversations.status_changed_at, conversations.created_at)')
-                        .select(:id, :conversation_id, :sender_id, :sender_type, :created_at, :content_attributes,
-                                :additional_attributes, :message_type, :content_type).preload(:sender)
-    messages.each_with_object({}) do |message, latest|
+    staff_messages(ids).each_with_object({}) do |message, latest|
       next if message.deleted || !message.human_response?
 
       latest[message.conversation_id] = [latest[message.conversation_id], message.created_at].compact.max
@@ -74,7 +86,7 @@ class Custom::Conversations::HandoffFollowUps
   def entry(thread, chat, calls, reply)
     last_contact = [reply, last_join(calls)].compact.max
     chat = nil unless pending_chat?(thread, chat, last_contact)
-    missed = missed_handoffs(calls, last_contact)
+    missed = missed_handoffs(calls, thread.status_changed_at || thread.created_at, last_contact)
     return unless chat || missed.any?
 
     { display_id: thread.display_id, inbox_id: thread.inbox_id, assignee_id: thread.assignee_id, team_id: thread.team_id,
@@ -95,12 +107,9 @@ class Custom::Conversations::HandoffFollowUps
     end.max
   end
 
-  def missed_handoffs(calls, last_contact)
-    calls.filter_map do |call|
-      next unless call.incoming? && call.terminal? && call.meta.dig('ai', 'handoff_outcome') == 'unconfirmed'
-
-      missed_at = [call.created_at, Time.zone.at(call.ended_at.to_i)].max
-      missed_at unless last_contact && missed_at <= last_contact
+  def missed_handoffs(calls, opened_at, last_contact)
+    calls.filter_map(&:missed_handoff_at).select do |missed_at|
+      missed_at >= opened_at && (last_contact.nil? || missed_at > last_contact)
     end
   end
 end
