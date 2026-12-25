@@ -1,7 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+import { useIntervalFn } from '@vueuse/core';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useMapGetter } from 'dashboard/composables/store';
 import HandoffFollowUpsAPI from 'dashboard/api/handoffFollowUps';
@@ -11,7 +11,15 @@ const { t } = useI18n();
 const { accountId, accountScopedRoute } = useAccount();
 const getInbox = useMapGetter('inboxes/getInbox');
 const getAgent = useMapGetter('agents/getAgentById');
-const visibility = useDocumentVisibility();
+const visibility = ref(document.visibilityState);
+const syncVisibility = () => {
+  visibility.value = document.visibilityState;
+};
+onMounted(() => document.addEventListener('visibilitychange', syncVisibility));
+onUnmounted(() =>
+  document.removeEventListener('visibilitychange', syncVisibility)
+);
+
 const queue = ref(null);
 const loading = ref(false);
 const failed = ref(false);
