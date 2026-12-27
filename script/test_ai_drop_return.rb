@@ -6,14 +6,17 @@ abort 'Run in an isolated process' if defined?(Rails)
 require 'minitest/autorun'
 require 'openssl'
 require 'ostruct'
+require 'socket'
 require 'time'
+require 'timeout'
 require 'yaml'
 
 ENV['VOICE_AI_SHARED_SECRET'] = 'offline-fixture'
 ENV['AI_DROP_RETURN_SCOPE'] = 'all'
 ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
 class Time
-  def self.current = Time.utc(2025, 1, 1, 12)
+  def self.current = Time.utc(2025, 1, 1, 12) + @elapsed.to_i
+  def self.advance(seconds) = @elapsed = @elapsed.to_i + seconds
   def self.zone = self
 end
 
@@ -47,8 +50,15 @@ end
 module Twilio
   module REST
     TwilioError = Class.new(StandardError)
-    RestError = Class.new(TwilioError)
+    class RestError < TwilioError
+      attr_accessor :status_code
+    end
   end
+end
+
+module Faraday
+  TimeoutError = Class.new(StandardError)
+  ConnectionFailed = Class.new(StandardError)
 end
 
 module ActiveModel
@@ -90,6 +100,7 @@ module Custom
     def ringing? = status == 'ringing'
     def ai_status = meta.dig('ai', 'status')
     def ai_resultado = meta.dig('ai', 'resultado')
+    def merge_ai!(attrs) = update!(meta: meta.merge('ai' => meta.fetch('ai').merge(attrs.transform_keys(&:to_s))))
     def voice_call_event_payload(_event, **attrs) = self.notification = attrs
     def broadcast_voice_call_event(*) = nil
   end
@@ -189,7 +200,10 @@ module Messages
       @content = attrs[:content]
     end
 
-    def perform = @conversation.notes << @content
+    def perform
+      @conversation.notes << @content
+      OpenStruct.new(id: @conversation.notes.length)
+    end
   end
 end
 
@@ -199,6 +213,7 @@ end
 
 require_relative '../custom/app/jobs/custom/voice/ai_drop_return_job'
 require_relative '../custom/app/services/custom/voice/ai_drop_return'
+require_relative '../custom/app/services/custom/voice/ai_handoff_follow_up'
 require_relative '../custom/app/services/custom/voice/dialer_call_builder'
 require_relative '../custom/app/services/custom/voice/dialer_customer_leg'
 require_relative '../custom/app/services/custom/voice/caller_presence'
@@ -206,6 +221,7 @@ require_relative '../custom/app/controllers/custom/twilio/voice_controller'
 
 class AiDropReturnTest < Minitest::Test
   Policy = Custom::Voice::AiDropReturn
+  ReviewJob = Custom::Voice::AiDropReturnJob
   Call = Custom::Call
   Number = '+12025550199'
 
@@ -472,9 +488,11 @@ class AiDropReturnTest < Minitest::Test
     @report.merge!('resultado' => 'traspasada', 'codigo' => 'handoff', 'devolucion' => nil)
     @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'return_review' => Policy.review_for(@source, @report))
     @source.status = 'no_answer'
-    2.times { @workflow.perform }
+    2.times { ReviewJob.new.perform(@source.id) }
     assert_equal 1, @thread.notes.length
-    assert_equal I18n.t('conversations.voice.ai_unstaffed', locale: :es, default: I18n.t('conversations.voice.ai_unstaffed', locale: :en)),
+    assert_equal 'unconfirmed', @source.meta.dig('ai', 'handoff_outcome')
+    assert_equal 1, @source.meta.dig('ai', 'handoff_note_id')
+    assert_equal I18n.t('conversations.voice.ai_missed_handoff', locale: :es, default: I18n.t('conversations.voice.ai_missed_handoff', locale: :en)),
                  @thread.notes.first
     assert_equal 1, Call.rows.length
   end
@@ -497,8 +515,10 @@ class AiDropReturnTest < Minitest::Test
     @ai.merge!('status' => 'transferred', 'resultado' => 'traspasada', 'return_review' => Policy.review_for(@source, @report))
     @source.status = 'completed'
     assert_nil @workflow.eligible_number
-    2.times { @workflow.perform }
+    2.times { ReviewJob.new.perform(@source.id) }
     assert_equal 1, @thread.notes.length
+    assert_equal 'unconfirmed', @source.meta.dig('ai', 'handoff_outcome')
+    refute @source.meta.key?('return_claimed_at')
     assert_equal 1, Call.rows.length
     assert_empty @channel.targets
   end
@@ -563,6 +583,159 @@ class AiDropReturnTest < Minitest::Test
     @channel.client.define_singleton_method(:calls) { |_| raise Twilio::REST::TwilioError }
     @workflow.perform
     assert_equal 1, Call.rows.length
+  end
+
+  def test_transient_provider_reads_recover_with_one_shared_budget_and_one_dial
+    [Timeout::Error.new, Faraday::ConnectionFailed.new, IOError.new, 408, 429, 503].each do |failure|
+      setup
+      failure = Twilio::REST::RestError.new.tap { |e| e.status_code = failure } if failure.is_a?(Integer)
+      source = @source
+      leg = @leg
+      reads = 0
+      @channel.client.define_singleton_method(:calls) do |_sid|
+        raise 'provider read inside source lock' if source.mutex.owned?
+
+        reads += 1
+        raise failure if reads == 1
+
+        OpenStruct.new(fetch: leg)
+      end
+      retries = 4.times.map { Thread.new { ReviewJob.new.perform(source.id) } }.map(&:value)
+      assert_equal [[15, 1]], retries.compact
+      refute source.meta.key?('return_claimed_at')
+      assert_equal 1, Call.rows.length
+      Time.advance(15)
+      4.times.map { Thread.new { ReviewJob.new.perform(source.id) } }.each(&:value)
+      assert_equal 2, reads
+      assert_equal 2, Call.rows.length
+      assert_equal Time.current.to_i, source.meta['return_claimed_at']
+      2.times { Custom::Voice::DialerCustomerLeg.new(call: Call.rows.last).dial! }
+      assert_equal [Number], @channel.targets
+    end
+  end
+
+  def test_provider_still_finalizing_does_not_spend_a_dial_or_retry_unboundedly
+    @leg.status = 'in-progress'
+    assert_equal [15, 1], ReviewJob.new.perform(1)
+    @leg.status = 'completed'
+    @leg.end_time = nil
+    Time.advance(15)
+    assert_equal [15, 1], ReviewJob.new.perform(1)
+    2.times do |attempt|
+      Time.advance(15)
+      @leg.end_time = Time.current - 10
+      result = ReviewJob.new.perform(1)
+      attempt.zero? ? assert_equal([15, 1], result) : assert_nil(result)
+    end
+    Time.advance(60)
+    assert_nil ReviewJob.new.perform(1)
+    assert_equal 4, @source.meta['return_status_checks']
+    refute @source.meta.key?('return_claimed_at')
+    assert_equal 1, Call.rows.length
+  end
+
+  def test_redelivery_can_recover_a_worker_lost_during_the_provider_read
+    reads = 0
+    leg = @leg
+    @channel.client.define_singleton_method(:calls) do |_sid|
+      reads += 1
+      raise 'worker lost' if reads == 1
+
+      OpenStruct.new(fetch: leg)
+    end
+    assert_raises(RuntimeError) { ReviewJob.new.perform(1) }
+    refute @source.meta.key?('return_claimed_at')
+    Time.advance(Policy::STATUS_LEASE_SECONDS - 1)
+    assert_nil ReviewJob.new.perform(1)
+    assert_equal 1, reads
+    Time.advance(1)
+    4.times.map { Thread.new { ReviewJob.new.perform(1) } }.each(&:value)
+    assert_equal 2, reads
+    assert_equal 2, Call.rows.length
+    refute @source.meta.key?('return_status_due_at')
+    assert @source.meta['return_claimed_at']
+  end
+
+  def test_late_carrier_success_cannot_overwrite_a_replacement_worker
+    leg = @leg
+    reads = 0
+    retry_job = nil
+    @channel.client.define_singleton_method(:calls) do |_sid|
+      reads += 1
+      if reads == 1
+        Time.advance(Policy::STATUS_LEASE_SECONDS)
+        retry_job = ReviewJob.new.perform(1)
+      elsif reads == 2
+        raise Timeout::Error
+      end
+      OpenStruct.new(fetch: leg)
+    end
+    assert_nil ReviewJob.new.perform(1)
+    assert_equal [15, 1], retry_job
+    assert_equal 1, Call.rows.length
+    refute @source.meta.key?('return_claimed_at')
+    Time.advance(15)
+    ReviewJob.new.perform(1)
+    assert_equal 3, reads
+    assert_equal 2, Call.rows.length
+  end
+
+  def test_provider_evidence_can_expire_before_the_agent_joins
+    @leg.end_time = Time.current - 298
+    ReviewJob.new.perform(1)
+    assert_equal 2, Call.rows.length
+    Time.advance(3)
+    outbound = Call.rows.last
+    Custom::Voice::DialerCustomerLeg.new(call: outbound).dial!
+    assert_empty @channel.targets
+    assert_equal 'return_suppressed', outbound.dialer['end_reason']
+  end
+
+  def test_wrong_provider_leg_stale_status_and_permanent_errors_do_not_schedule_retries
+    [{ direction: 'outbound-api' }, { from: '+12025550155' }, { to: '+12025550155' }, { status: 'failed' },
+     { end_time: Time.current - 301 }, 400, 401, 403, 404].each do |failure|
+      setup
+      if failure.is_a?(Integer)
+        @channel.client.define_singleton_method(:calls) { |_| raise Twilio::REST::RestError.new.tap { |e| e.status_code = failure } }
+      else
+        failure.each { |attribute, value| @leg[attribute] = value }
+      end
+      assert_nil ReviewJob.new.perform(1)
+      Time.advance(Policy::STATUS_LEASE_SECONDS + 1)
+      assert_nil ReviewJob.new.perform(1)
+      assert_equal 1, @source.meta['return_status_checks']
+      refute @source.meta.key?('return_claimed_at')
+      refute @source.meta.key?('return_status_due_at')
+      assert_equal 1, Call.rows.length
+    end
+  end
+
+  def test_status_result_cannot_outlive_permission_during_read_or_retry
+    [-> { @contact.custom_attributes['do_not_call'] = true }, -> { @account.flags.clear },
+     -> { @ai['return_review'] = 'ai_requested' }, -> { @source.resolved = true },
+     -> { @source.meta['return_dial_claimed_at'] = Time.current.to_i }, -> { Time.advance(270) }].each do |change|
+      setup
+      source = @source
+      leg = @leg
+      @channel.client.define_singleton_method(:calls) do |_sid|
+        raise 'provider read inside source lock' if source.mutex.owned?
+
+        change.call
+        OpenStruct.new(fetch: leg)
+      end
+      assert_nil ReviewJob.new.perform(1)
+      refute source.meta.key?('return_claimed_at')
+      assert_equal 1, Call.rows.length
+    end
+    setup
+    @leg.status = 'in-progress'
+    assert_equal [15, 1], ReviewJob.new.perform(1)
+    @contact.custom_attributes['do_not_call'] = true
+    @leg.status = 'completed'
+    Time.advance(15)
+    assert_nil ReviewJob.new.perform(1)
+    assert_equal 1, @source.meta['return_status_checks']
+    refute @source.meta.key?('return_claimed_at')
   end
 
   def test_delayed_join_or_unlinked_outbound_is_suppressed

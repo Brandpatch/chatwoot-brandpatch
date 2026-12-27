@@ -7,6 +7,9 @@ class Custom::Voice::AiDropReturn
   RESULTS = { 'colgo_cliente' => 'caller_hung_up', 'traspasada' => 'handoff' }.freeze
   E164 = /\A\+[1-9]\d{6,14}\z/
   AGE_SECONDS = (30..300).freeze
+  MAX_STATUS_CHECKS = 4
+  STATUS_RETRY_SECONDS = 15
+  STATUS_LEASE_SECONDS = 30
   TRIAL_SECONDS = 3600
 
   # A shared line needs a narrower first rollout than the per-inbox switch.
@@ -145,9 +148,13 @@ class Custom::Voice::AiDropReturn
   end
 
   def perform
-    return unless claim!
+    check = reserve_status_check
+    return unless check
 
-    return unless provider_closed?
+    # Provider IO happens outside both the source and agent reservation locks.
+    result = finish_status_check(check, provider_end)
+    return result unless result == :claimed
+
     return Custom::Voice::AiVoiceCallback.new(source).dial! if ai['return_review'] == 'ai_requested'
 
     note = text(:ai_drop_return)
@@ -183,15 +190,50 @@ class Custom::Voice::AiDropReturn
     source.meta.fetch('ai', {})
   end
 
-  # Commit before asking for an agent. A worker retry after an uncertain create
-  # cannot create a second dialer call, even after the first call is terminal.
-  def claim!
-    source.with_lock do
-      next false if source.meta['return_claimed_at'] || source.meta['return_call_id']
-      next false if ambiguous_transfer?
-      next false unless %w[requested ai_requested].include?(ai['return_review']) && eligible?
+  def available?
+    return false if source.meta.values_at('return_claimed_at', 'return_call_id', 'return_dial_claimed_at', 'return_create_failed_at').any?
 
-      source.update!(meta: source.meta.merge('return_claimed_at' => Time.current.to_i))
+    %w[requested ai_requested].include?(ai['return_review']) && !ambiguous_transfer? && eligible?
+  end
+
+  # The terminal webhook and the signed report can both enqueue this job.
+  # Share one budget across workers. A crash during the read leaves a short
+  # lease, never a dial claim. The next worker atomically advances its number.
+  def reserve_status_check
+    source.with_lock do
+      count = source.meta['return_status_checks'].to_i
+      due = source.meta['return_status_due_at']
+      next if count >= MAX_STATUS_CHECKS || (count.positive? && (!due || due > Time.current.to_i))
+      next unless available?
+
+      source.update!(meta: source.meta.merge('return_status_checks' => count + 1, 'return_status_due_at' => Time.current.to_i + STATUS_LEASE_SECONDS))
+      [ai['return_review'], ai['return_binding'], count + 1]
+    end
+  end
+
+  # A pause, new contact, change of number or revocation during the fetch wins.
+  # Commit the single-use claim before any agent reservation or outbound create.
+  def finish_status_check(check, ended_at)
+    source.with_lock do
+      count = source.meta['return_status_checks']
+      due = source.meta['return_status_due_at']
+      next unless due && count == check.last
+
+      meta = source.meta.except('return_status_due_at')
+      ended_at = nil unless check == [ai['return_review'], ai['return_binding'], count] && available?
+      now = Time.current.to_i
+      ended_at = :pending if ended_at.is_a?(Integer) && now >= due
+      if ended_at == :pending && count < MAX_STATUS_CHECKS && AGE_SECONDS.cover?(now + STATUS_RETRY_SECONDS - source.ended_at)
+        source.update!(meta: meta.merge('return_status_due_at' => now + STATUS_RETRY_SECONDS))
+        next :retry_status
+      end
+      unless ended_at.is_a?(Integer) && AGE_SECONDS.cover?(now - ended_at)
+        source.update!(meta: meta)
+        next
+      end
+
+      source.update!(meta: meta.merge('return_claimed_at' => now, 'return_provider_ended_at' => ended_at))
+      :claimed
     end
   end
 
@@ -241,6 +283,7 @@ class Custom::Voice::AiDropReturn
   def fresh?
     now = Time.current.to_i
     return false unless source.ended_at.is_a?(Integer) && AGE_SECONDS.cover?(now - source.ended_at)
+    return false if source.meta['return_provider_ended_at'] && !AGE_SECONDS.cover?(now - source.meta['return_provider_ended_at'])
 
     (0..600).cover?(now - Time.iso8601(ai['report_received_at'].to_s).to_i)
   rescue ArgumentError
@@ -263,13 +306,21 @@ class Custom::Voice::AiDropReturn
 
   # A local timeout can race another webhook. Confirm that this same inbound
   # provider leg has ended before reserving anyone. Never dial on uncertainty.
-  def provider_closed?
+  def provider_end
     channel = source.inbox.channel
     leg = channel.client.calls(source.provider_call_id).fetch
-    leg.status == 'completed' && leg.direction == 'inbound' && leg.from == source.contact.phone_number && leg.to == channel.phone_number &&
-      leg.end_time && AGE_SECONDS.cover?(Time.current.to_i - leg.end_time.to_i)
+    return unless leg.direction == 'inbound' && leg.from == source.contact.phone_number && leg.to == channel.phone_number
+    return :pending if %w[queued ringing in-progress].include?(leg.status)
+    return unless leg.status == 'completed'
+    return :pending unless leg.end_time && Time.current.to_i - leg.end_time.to_i >= AGE_SECONDS.min
+
+    leg.end_time.to_i
+  rescue ::Twilio::REST::RestError => e
+    :pending if [408, 429].include?(e.status_code.to_i) || (500..599).cover?(e.status_code.to_i)
   rescue ::Twilio::REST::TwilioError
-    false
+    nil
+  rescue Timeout::Error, IOError, SystemCallError, SocketError, Faraday::TimeoutError, Faraday::ConnectionFailed
+    :pending
   end
 
   def text(key)

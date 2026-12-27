@@ -745,6 +745,13 @@ una falla técnica. Tampoco autoriza una llamada.
   en Twilio, la identidad de la línea entrante, el contacto, sus preferencias,
   la conversación y cualquier contacto posterior. Si hay otro registro con el
   mismo número en la cuenta se omite la devolución.
+- Si Twilio todavía está cerrando la llamada o la consulta falla temporalmente,
+  se vuelve a consultar el estado cada 15 segundos, hasta cuatro consultas en
+  total dentro de los cinco minutos. Los trabajos duplicados comparten ese
+  límite. Una consulta interrumpida deja su turno disponible para otro
+  trabajador pasados 30 segundos si la cola vuelve a entregar el trabajo.
+  Solo se reserva el intento de llamada después de verificar el cierre.
+  Si ya se pidió marcar y se pierde la respuesta, no se vuelve a marcar.
 - En el modo con agente, el marcador reserva primero a una persona disponible. El agente recibe la
   conversación original y puede leer el resumen antes de hablar. Al unirse,
   se comprueban de nuevo las condiciones antes de marcar. La solicitud queda

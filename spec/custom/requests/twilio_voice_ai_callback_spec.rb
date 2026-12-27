@@ -97,6 +97,34 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
     SendReplyJob.perform_now(outbound.message_id)
   end
 
+  it 'checks an unfinished provider status again before claiming the one AI callback' do
+    freeze_time
+    pending = double(status: 'in-progress', direction: 'inbound', from: contact.phone_number, to: channel.phone_number)
+    status = double
+    allow(status).to receive(:fetch).and_return(pending, leg)
+    allow(client).to receive(:calls).with(source.provider_call_id).and_return(status)
+
+    expect { 2.times { dial } }.to have_enqueued_job(Custom::Voice::AiDropReturnJob).with(source.id).at(15.seconds.from_now).once
+    expect(source.reload.meta).not_to have_key('return_claimed_at')
+    expect(calls).not_to have_received(:create)
+    travel 15.seconds
+    2.times { dial }
+    expect(status).to have_received(:fetch).twice
+    expect(calls).to have_received(:create).once
+    webhook
+    expect(outbound.reload).to be_ai_active
+    expect(outbound.meta['ai_callback_source_id']).to eq(source.id)
+  end
+
+  it 'never retries a create timeout after the source was claimed' do
+    allow(calls).to receive(:create).and_raise(Timeout::Error)
+    expect { dial }.not_to have_enqueued_job(Custom::Voice::AiDropReturnJob)
+    expect(source.reload.meta).to include('return_claimed_at', 'return_dial_claimed_at', 'return_create_failed_at')
+    travel 20.seconds
+    dial
+    expect(calls).to have_received(:create).once
+  end
+
   it 'binds the voice stream to both legs with the original caller and business line' do
     dial
     webhook
