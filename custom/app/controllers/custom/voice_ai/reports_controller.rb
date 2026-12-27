@@ -18,7 +18,8 @@ module Custom
         call = Custom::Call.twilio.find_by(provider_call_id: report['callSid'])
         return head(call.nil? && recent?(report) ? :too_early : :not_found) unless call&.ai?
         # The same report arrives again when the server does not get the answer.
-        return head :ok unless call.claim_ai_report!(report['resultado'])
+        revoke = report['canal'] == 'normal' && (report['revocarDevolucion'] == true || report['motivo'] == 'no_llamar')
+        return head :ok unless call.claim_ai_report!(report['resultado'], revoke_callback: revoke)
 
         Custom::Voice::AiReportJob.perform_later(call.id, report)
         head :accepted

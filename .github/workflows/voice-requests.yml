@@ -13,6 +13,8 @@ on:
       - 'spec/services/twilio/**'
       - 'config/schedule.yml'
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
+      - 'custom/app/controllers/custom/voice_ai/reports_controller.rb'
+      - 'custom/app/controllers/custom/api/v1/accounts/ai_callback_consents_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'
       - 'script/test_ai_drop_return.rb'

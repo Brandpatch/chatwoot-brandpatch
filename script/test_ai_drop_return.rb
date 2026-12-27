@@ -15,13 +15,17 @@ ENV['VOICE_AI_SHARED_SECRET'] = 'offline-fixture'
 ENV['AI_DROP_RETURN_SCOPE'] = 'all'
 ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
 class Time
-  def self.current = Time.utc(2025, 1, 1, 12) + @elapsed.to_i
+  def self.current = Time.utc(2025, 1, 1, 12) + @elapsed.to_i + Thread.current[:clock_offset].to_i
   def self.advance(seconds) = @elapsed = @elapsed.to_i + seconds
   def self.zone = self
 end
 
 class Integer
   def seconds = self
+end
+
+class String
+  def present? = !strip.empty?
 end
 
 class NilClass
@@ -71,12 +75,17 @@ end
 
 # Restrict the memory-backed query double to the filters the policy uses.
 class Rows < Array
-  def where(**attributes)
+  def where(condition = nil, **attributes)
+    if condition == "calls.meta #>> '{ai,callback_consent}' IS NOT NULL"
+      return Rows.new(select { |row| row.meta&.dig('ai', 'callback_consent') })
+    end
+
     return self if attributes.empty?
 
     Rows.new(select { |row| attributes.all? { |k, v| Array === v ? v.include?(row[k]) : v === row[k] } })
   end
 
+  def order(created_at:, id:) = sort_by { |row| [row.created_at, row.id] }.reverse
   def not(id:) = Rows.new(reject { |row| Array(id).include?(row.id) })
   def active = Rows.new(reject(&:terminal?))
   def chat = where(private: false)
@@ -90,6 +99,8 @@ module Custom
     class << self
       attr_accessor :rows
 
+      def uncached = yield
+      def twilio = self
       def find_by(**attrs) = rows.where(**attrs).first
       def where(**attrs) = rows.where(**attrs)
     end
@@ -98,6 +109,7 @@ module Custom
     def update!(**attrs) = attrs.each { |key, value| self[key] = value }
     def terminal? = %w[completed no_answer failed].include?(status)
     def ringing? = status == 'ringing'
+    def ai? = !!ai_status
     def ai_status = meta.dig('ai', 'status')
     def ai_resultado = meta.dig('ai', 'resultado')
     def merge_ai!(attrs) = update!(meta: meta.merge('ai' => meta.fetch('ai').merge(attrs.transform_keys(&:to_s))))
@@ -213,14 +225,40 @@ end
 
 require_relative '../custom/app/jobs/custom/voice/ai_drop_return_job'
 require_relative '../custom/app/services/custom/voice/ai_drop_return'
+require_relative '../custom/app/services/custom/voice/ai_callback_consent'
+require_relative '../custom/app/jobs/custom/voice/ai_report_job'
+require_relative '../custom/app/services/custom/voice/ai_voice_callback'
 require_relative '../custom/app/services/custom/voice/ai_handoff_follow_up'
 require_relative '../custom/app/services/custom/voice/dialer_call_builder'
 require_relative '../custom/app/services/custom/voice/dialer_customer_leg'
 require_relative '../custom/app/services/custom/voice/caller_presence'
 require_relative '../custom/app/controllers/custom/twilio/voice_controller'
 
+# Keep the real policy, claim and SID binding. Isolate the two boundaries
+# that would otherwise contact a provider or create a Rails message.
+class Custom::Voice::AiVoiceCallback
+  private
+
+  def create_leg(number)
+    raise 'dial inside transaction' if source.mutex.owned?
+
+    channel.targets << number
+    OpenStruct.new(sid: 'CA' + '8' * 32)
+  end
+
+  def create_call!(sid)
+    outbound = Custom::Call.new(id: 98, provider_call_id: sid, mutex: Mutex.new, status: 'ringing', account_id: source.account_id,
+                                inbox_id: source.inbox_id, contact_id: source.contact_id, conversation_id: source.conversation_id,
+                                meta: { 'ai_callback_source_id' => source.id, 'ai' => {} }, created_at: Time.current)
+    Custom::Call.rows << outbound
+    source.update!(meta: source.meta.merge('return_call_id' => outbound.id))
+    outbound
+  end
+end
+
 class AiDropReturnTest < Minitest::Test
   Policy = Custom::Voice::AiDropReturn
+  Consent = Custom::Voice::AiCallbackConsent
   ReviewJob = Custom::Voice::AiDropReturnJob
   Call = Custom::Call
   Number = '+12025550199'
@@ -251,6 +289,272 @@ class AiDropReturnTest < Minitest::Test
     @ai['return_binding'] = Policy.inbound_binding(@source, Number)
     @ai['return_review'] = Policy.review_for(@source, @report)
     @workflow = Policy.new(@source)
+  end
+
+  def with_voice
+    @source.provider_call_id = 'CA' + '1' * 32
+    @report.merge!('callSid' => @source.provider_call_id, 'devolucionIA' => true)
+    @account.flags << 'ai_voice_callback_brandpatch'
+    ENV['AI_VOICE_CALLBACK_INBOX_IDS'] = '3'
+    ENV['VOICE_AI_STREAM_URL'] = 'wss://fixture.example/stream'
+    @channel.define_singleton_method(:ai_takes?) { |_| true }
+    @ai['return_binding'] = Policy.inbound_binding(@source, Number)
+    @ai['return_voice_selected'] = true
+    @ai['return_review'] = Policy.review_for(@source, @report)
+    yield
+  ensure
+    ENV.delete('AI_VOICE_CALLBACK_INBOX_IDS')
+    ENV.delete('VOICE_AI_STREAM_URL')
+  end
+
+  def run_review
+    Custom::Voice::AiDropReturnJob.new.perform(@source.id)
+  end
+
+  def prepare_grant
+    @recording = Call.new(@source.to_h.merge(id: 9, created_at: Time.current - 460, ended_at: Time.current.to_i - 380, mutex: Mutex.new,
+                                            brandpatch_ai_recording: OpenStruct.new(attached?: true, blob: OpenStruct.new(id: 90)),
+                                            provider_call_id: 'CA' + '9' * 32,
+                                            meta: { 'ai' => { 'segundos' => 80 } }))
+    @recording.meta['ai']['return_binding'] = Policy.inbound_binding(@recording, @contact.phone_number)
+    Call.rows << @recording
+    @grant = Consent.new(@recording)
+    @authorization = { admin_id: 5, scope: Consent::SCOPE, recording_second: 45, expires_at: Time.current.to_i + 600 }
+    @standing = @report.except('devolucion', 'devolucionIA').merge('devolucionPrevia' => true)
+    @verifier = Consent.new(@source)
+  end
+
+  def attest
+    Thread.current[:clock_offset] = -360
+    assert @grant.record!(**@authorization)
+  ensure
+    Thread.current[:clock_offset] = nil
+  end
+
+  def process_standing
+    @ai.delete('return_review')
+    @ai['return_consent_id'] = @verifier.active_id
+    attributes = Custom::Voice::AiReportJob.new.send(:ai_attributes, @source, @standing)
+    @source.merge_ai!(attributes)
+    @ai = @source.meta['ai']
+    assert_equal 'ai_requested', @ai['return_review']
+    assert @ai['return_saved']
+  end
+
+  def test_standing_consent_cannot_be_inferred_or_applied_to_an_older_call
+    with_voice do
+      prepare_grant
+      @contact.custom_attributes['callback_consent'] = true
+      assert_nil @verifier.active_id
+      assert_nil Policy.review_for(@source, @standing)
+      refute @grant.record!(**@authorization.merge(scope: 'si_se_corta'))
+      [nil, '1', -1, 80, 1.0].each { |offset| refute @grant.record!(**@authorization.merge(recording_second: offset)) }
+      [nil, '121', Time.current.to_i, Time.current.to_i + Consent::MAX_SECONDS].each do |deadline|
+        refute @grant.record!(**@authorization.merge(expires_at: deadline))
+      end
+      @recording.brandpatch_ai_recording[:attached?] = false
+      refute @grant.record!(**@authorization)
+      @recording.brandpatch_ai_recording[:attached?] = true
+      assert @grant.record!(**@authorization)
+      assert_nil @verifier.active_id
+      @ai['return_consent_id'] = @recording.id
+      assert_nil Policy.review_for(@source, @standing)
+    end
+  end
+
+  def test_only_a_bound_recorded_permission_and_unambiguous_signed_interruption_dial_once
+    with_voice do
+      prepare_grant
+      attest
+      assert_nil Policy.review_for(@source, @standing), 'cannot add permission after stream admission'
+      process_standing
+      assert_equal @recording.id, @ai['return_consent_id']
+      assert_nil @verifier.stream_token(Number, '+12025550127')
+      assert_nil @verifier.stream_token('+12025550126', @leg.to)
+      plaintext = "return-opt-in:#{@source.provider_call_id}:#{Number}:#{@leg.to}"
+      assert_equal OpenSSL::HMAC.hexdigest('SHA256', 'offline-fixture', plaintext), @verifier.stream_token(Number, @leg.to)
+      { 'devolucion' => Policy::CONSENT, 'devolucionIA' => true, 'motivo' => 'no_llamar', 'revocarDevolucion' => true,
+        'canal' => 'whatsapp', 'revisionInterrupcion' => true, 'devolucionPrevia' => 'true', 'codigo' => 'hangup' }.each do |key, value|
+        assert_nil Policy.review_for(@source, @standing.merge(key => value))
+      end
+      assert_nil Policy.review_for(@source, @standing.except('devolucionPrevia'))
+      assert_nil Policy.review_for(@source, @standing.merge('resultado' => 'traspasada', 'codigo' => 'handoff'))
+      10.times.map { Thread.new { run_review } }.each(&:value)
+      assert_equal [Number], @channel.targets
+      assert_equal 98, @source.meta['return_call_id']
+    end
+  end
+
+  def test_stream_failure_can_recover_after_an_automatic_fallback_only_if_staff_never_joined
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      @ai.merge!('status' => 'failed', 'returned_at' => (Time.current - 44).iso8601)
+      @source.status = 'no_answer'
+      assert_nil @workflow.eligible_number(review: 'ai_requested'), 'requires final review'
+      @ai['handoff_outcome'] = 'unconfirmed'
+      [[:ring, 'answered'], [:accepted_by_agent_id, 30], [:started_at, Time.current - 45]].each do |key, value|
+        @source[key] = value
+        assert_nil @workflow.eligible_number(review: 'ai_requested')
+        @source[key] = nil
+      end
+      { 'handoff_outcome' => 'connected', 'return_saved' => false, 'codigo' => 'handoff', 'resultado' => 'traspasada',
+        'motivo' => 'hablar_con_una_persona', 'pause_offered_at' => (Time.current - 43).iso8601 }.each do |key, value|
+        previous = @ai[key]
+        @ai[key] = value
+        assert_nil @workflow.eligible_number(review: 'ai_requested'), key
+        @ai[key] = previous
+      end
+      @leg.status = 'in-progress'
+      assert_equal [15, 1], run_review
+      assert_empty @channel.targets
+      @leg.status = 'completed'
+      Time.advance(15)
+      2.times { run_review }
+      assert_equal [Number], @channel.targets
+    end
+  end
+
+  def test_saved_consent_can_expire_or_be_revoked_before_the_return_or_while_ringing
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      assert_equal Number, @workflow.eligible_number(review: 'ai_requested')
+      @recording.brandpatch_ai_recording[:attached?] = false
+      assert_nil @workflow.eligible_number(review: 'ai_requested')
+      @recording.brandpatch_ai_recording[:attached?] = true
+      @recording.brandpatch_ai_recording.blob.id = 91
+      assert_nil @verifier.active_id
+      @recording.brandpatch_ai_recording.blob.id = 90
+      @contact.custom_attributes['no_llamar'] = true
+      assert_nil @verifier.stream_token(Number, @leg.to)
+      @contact.custom_attributes.delete('no_llamar')
+      @account[:brandpatch_inbound_calls_paused?] = true
+      assert_nil @verifier.stream_token(Number, @leg.to)
+      @account[:brandpatch_inbound_calls_paused?] = false
+      Thread.current[:clock_offset] = 601
+      assert_nil @verifier.active_id
+      Thread.current[:clock_offset] = nil
+      assert @grant.revoke!(admin_id: 5)
+      refute @grant.record!(**@authorization), 'cannot replay old permission'
+      assert_nil Policy.review_for(@source, @standing)
+      assert_nil @workflow.eligible_number(review: 'ai_requested')
+      run_review
+      assert_empty @channel.targets
+    ensure
+      Thread.current[:clock_offset] = nil
+    end
+  end
+
+  def test_standing_permission_is_bound_to_customer_service_line_and_evidence_call
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      [[:account_id, 11], [:inbox_id, 4], [:contact_id, 12], [:provider_call_id, 'CA' + '7' * 32],
+       [:incoming?, false], [:twilio?, false]].each do |attribute, value|
+        previous = @recording[attribute]
+        @recording[attribute] = value
+        assert_nil @verifier.active_id
+        assert_nil Policy.review_for(@source, @standing)
+        @recording[attribute] = previous
+      end
+      @channel.phone_number = '+12025550165'
+      assert_nil @verifier.active_id
+      @channel.phone_number = @leg.to
+      @contact.phone_number = '+12025550166'
+      assert_nil @verifier.active_id
+      @contact.phone_number = Number
+      @recording.meta['ai_callback_source_id'] = 42
+      assert_nil @verifier.active_id
+      @recording.meta.delete('ai_callback_source_id')
+      assert @verifier.current?
+    end
+  end
+
+  def test_standing_withdrawal_does_not_invalidate_a_separate_one_call_request_or_reenroll_the_caller
+    with_voice do
+      prepare_grant
+      attest
+      @ai['return_consent_id'] = @verifier.active_id
+      assert @grant.revoke!(admin_id: 5)
+      assert_nil Policy.review_for(@source, @standing)
+      attributes = Custom::Voice::AiReportJob.new.send(:ai_attributes, @source, @report)
+      assert_equal 'ai_requested', attributes['return_review']
+      refute attributes.key?('return_saved')
+      @source.merge_ai!(attributes)
+      2.times { run_review }
+      assert_equal [Number], @channel.targets
+      assert_nil @verifier.active_id
+    end
+  end
+
+  def test_rejects_an_earlier_recording_after_withdrawal_even_if_an_admin_submits_it_later
+    with_voice do
+      prepare_grant
+      attest
+      assert @grant.revoke!(admin_id: 5)
+      @ai['segundos'] = 120
+      @source.brandpatch_ai_recording = OpenStruct.new(attached?: true, blob: OpenStruct.new(id: 91))
+      refute @verifier.record!(**@authorization)
+      assert_nil @verifier.active_id
+    end
+  end
+
+  def test_revocation_during_provider_read_prevents_dial_without_spending_a_claim
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      grant = @grant
+      leg = @leg
+      @channel.client.define_singleton_method(:calls) do |_|
+        grant.revoke!(admin_id: 5)
+        OpenStruct.new(fetch: leg)
+      end
+      2.times { run_review }
+      assert_nil @source.meta['return_claimed_at']
+      assert_empty @channel.targets
+    end
+  end
+
+  def test_saved_permission_expiring_or_revoked_after_submission_prevents_pickup
+    %i[expiry revocation].each do |event|
+      setup
+      with_voice do
+        prepare_grant
+        @authorization[:expires_at] = Time.current.to_i + 10
+        attest
+        process_standing
+        run_review
+        outbound = Call.rows.last
+        assert_equal [Number], @channel.targets
+        event == :expiry ? Time.advance(10) : @grant.revoke!(admin_id: 5)
+        payload = { CallStatus: 'in-progress', CallSid: outbound.provider_call_id, AnsweredBy: 'human', To: Number }
+        assert_nil Custom::Voice::AiVoiceCallback.new(@source).answer!(payload)
+        assert_equal 'no_answer', outbound.status
+        refute outbound.ai?
+        run_review
+        assert_equal [Number], @channel.targets
+      end
+    end
+  end
+
+  def test_rejection_on_an_outbound_return_prevents_future_use_of_the_grant
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      latest = Call.new(@source.to_h.merge(id: 12, created_at: Time.current - 10, incoming?: false, outgoing?: true,
+                                          meta: { 'ai' => { 'callback_consent' => { 'revoked_at' => Time.current.to_i } } }))
+      Call.rows << latest
+      assert_nil @verifier.active_id
+      assert_nil Policy.review_for(@source, @standing)
+      run_review
+      assert_empty @channel.targets
+    end
   end
 
   def with_trial

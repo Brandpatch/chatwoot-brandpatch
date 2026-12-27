@@ -768,7 +768,7 @@ de marcar, sin interrumpir las llamadas que ya están conectadas.
 
 ### Devolución automática con la asistente de voz
 
-En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada y haber recibido el aviso de que podría llamar la asistente o una persona. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
+En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada o haber autorizado expresamente la recuperación de llamadas futuras. En ambos casos debe recibir el aviso de voz correspondiente. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
 
 1. Desplegar primero [el servidor de voz compatible](https://github.com/COMPINCHE-LLC/superagent-IA/pull/340). Comprobar que la línea usa Alejandro y que el informe firmado llega a Chatwoot. Después actualizar web y workers de Chatwoot. Mantener las opciones desactivadas durante el despliegue.
 2. Elegir una línea telefónica con un contacto real de prueba fuera del perfil de entrenamiento y de la cuenta compartida de pruebas. En web y Sidekiq, configurar `AI_VOICE_CALLBACK_INBOX_IDS` con el ID de ese buzón y `AI_DROP_RETURN_SCOPE` con el valor firmado que se describe abajo. Verificar ambos procesos antes de activar `ai_drop_return_brandpatch` y `ai_voice_callback_brandpatch`. Se requiere `auto_dialer_brandpatch` y habilitarlo afecta también al marcador de ventas. Una lista vacía impide la devolución con IA.
@@ -777,6 +777,54 @@ En una línea habilitada, la asistente puede devolver una llamada sin reservar a
 5. Repetir con buzón de voz, línea ocupada, negativa, nueva llamada entrante y pausa. La asistente solo habla si Twilio clasifica la respuesta como humana. Si falla la creación o se pierde su respuesta, nunca se intenta marcar otra vez. Una devolución no puede generar otra.
 
 La llamada original guarda `return_call_id` cuando se conoce la segunda llamada. La devolución guarda `ai_callback_source_id`. Si la asistente transfiere a una persona, la llamada pasa a la cola entrante y conserva ambos vínculos y el mensaje saliente. En el servidor de voz, los eventos `call started` y `call summary` incluyen `aiCallback: true`.
+
+#### Permiso registrado para llamadas futuras
+
+Cuando el cliente haya autorizado explícitamente una llamada automática si
+se interrumpe una explicación pública en llamadas futuras, un administrador
+puede revisar el audio y registrar ese permiso. La tecla 9 y la frase
+«si se corta, llámame» solo sirven para la llamada actual.
+
+El administrador envía JSON por
+`PUT /custom/api/v1/accounts/{account_id}/calls/{call_id}/ai_callback_consent`.
+El ID corresponde a la llamada entrante grabada donde se escucha el permiso.
+Se requieren los siguientes tres campos.
+
+| Campo | Valor |
+| --- | --- |
+| `scope` | `one_ai_return_per_interrupted_public_answer` |
+| `recording_second` | Segundo entero dentro de la grabación de la asistente donde se oye la autorización |
+| `expires_at` | Fecha límite acordada en segundos Unix, con un máximo de 30 días desde el fin de la llamada grabada |
+
+La respuesta satisfactoria es HTTP 204. Solo aplica a llamadas posteriores
+del mismo contacto, cuenta, buzón y números de origen y destino. Se guarda
+el administrador, el instante del permiso y la referencia al audio.
+Registrar el permiso no marca el número ni modifica la configuración de la
+línea. Tanto la grabación como la nueva llamada deben estar dentro del
+ámbito activo de la prueba o del despliegue. Registrar permisos solo después
+de actualizar todos los procesos web y Sidekiq.
+
+En una nueva llamada, `callback_opt_in` identifica el permiso mediante una
+firma ligada a los números y al SID. El servidor debe haber reproducido
+el aviso y detectado una interrupción técnica de una respuesta apta.
+En ese caso devuelve `devolucionPrevia` en el informe firmado, separado de
+`devolucion`, `devolucionIA` y `revisionInterrupcion`. Colgar normalmente no
+activa esta vía. La caída de audio tampoco garantiza que haya terminado la
+llamada. Se comprueba el cierre con Twilio y se excluyen los casos ya
+atendidos. Si la conexión falló y el sistema pasó automáticamente a la cola,
+se exige además la comprobación independiente de que nadie contestó y de
+que la persona no pidió el traspaso.
+
+El cliente puede revocar el permiso por voz. El informe firmado incluye
+`revocarDevolucion` y el rechazo queda registrado al recibir el informe,
+incluso si todavía no se ha procesado la transcripción. Si quien contesta
+indica que es un número equivocado, el informe de la devolución también
+revoca el permiso. El administrador puede usar `DELETE` en la misma ruta de
+la grabación original. Para renovar el permiso se requiere una nueva
+grabación posterior a la revocación. Se comprueban
+el permiso y el audio antes de marcar y al contestar, junto con los
+controles de pausa, cambio de número y contacto posterior. Si se revocó,
+caducó o se retiró la grabación, se detiene la recuperación.
 
 #### Prueba de una hora con un único contacto
 

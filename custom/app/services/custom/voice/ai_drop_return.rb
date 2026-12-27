@@ -57,6 +57,11 @@ class Custom::Voice::AiDropReturn
     channel.sms? && channel.voice_enabled? && channel.inbound_calls_enabled? && !channel.training? && in_scope?(source)
   end
 
+  def self.opted_out?(contact)
+    !contact || contact.blocked? ||
+      %w[do_not_call no_llamar].any? { |key| ActiveModel::Type::Boolean.new.cast(contact.custom_attributes&.dig(key)) }
+  end
+
   def self.voice_selected?(source)
     ENV.fetch('AI_VOICE_CALLBACK_INBOX_IDS', '').split(',').map(&:strip).include?(source.inbox_id.to_s) &&
       source.account.feature_enabled?('ai_voice_callback_brandpatch')
@@ -107,10 +112,21 @@ class Custom::Voice::AiDropReturn
     return unless report['callSid'] == source.provider_call_id && report['canal'] == 'normal'
     return unless RESULTS.key?(report['resultado']) && report['codigo'] == RESULTS[report['resultado']]
     return if %w[no_llamar pedir_llamada canal_pausado caso_con_persona].include?(report['motivo'])
+    return if report.key?('revocarDevolucion') || report.key?('revisionInterrupcion')
+
+    direct = report['resultado'] == 'colgo_cliente' && report['motivo'].nil?
+    if report.key?('devolucionPrevia')
+      return unless direct && report['devolucionPrevia'] == true && source.meta.dig('ai', 'return_voice_selected') == true
+      return if report.key?('devolucion') || report.key?('devolucionIA')
+
+      return 'ai_requested' if voice_selected?(source) && Custom::Voice::AiCallbackConsent.new(source).current?
+
+      return
+    end
+
     if CONSENT.eql?(report['devolucion'])
       # Record the chosen mode before queueing. An emergency shutoff must
       # suppress a pending AI return, never redirect it to the agent dialer.
-      direct = report['resultado'] == 'colgo_cliente' && report['motivo'].nil?
       if direct && report['devolucionIA'] == true && source.meta.dig('ai', 'return_voice_selected') == true
         return 'ai_requested'
       end
@@ -240,6 +256,7 @@ class Custom::Voice::AiDropReturn
   def eligible?(outbound = nil)
     return false unless self.class.enabled?(source) && !source.account.brandpatch_inbound_calls_paused?
     return false unless interrupted? && current_contact? && fresh?
+    return false if ai['return_saved'] && !Custom::Voice::AiCallbackConsent.new(source).current?
     return false if Custom::CallRingAttempt.exists?(account_id: source.account_id, call_id: source.id, outcome: 'answered')
     return false if ::ReportingEvent.exists?(account_id: source.account_id, conversation_id: source.conversation_id,
                                             name: 'conversation_resolved', event_end_time: source.created_at..)
@@ -259,6 +276,16 @@ class Custom::Voice::AiDropReturn
     return false if ai['pause_offered_at']
     return false if source.accepted_by_agent_id || source.started_at || source.end_reason == 'agent_hangup' || ai['motivo'] == 'no_llamar'
 
+    # Twilio can run the Connect action while the caller is still on
+    # the line after a transport failure. The automatic fallback may
+    # then end without staff answering. A signed *direct* loss and an
+    # independent missed-join review must agree before checking Twilio.
+    if source.ai_status == 'failed'
+      return %w[completed no_answer].include?(source.status) && ai['returned_at'] && ai['handoff_outcome'] == 'unconfirmed' &&
+             ai['return_saved'] == true && ai['return_review'] == 'ai_requested' && ai['motivo'].nil? &&
+             source.ai_resultado == 'colgo_cliente' && ai['codigo'] == 'caller_hung_up'
+    end
+
     ambiguous_transfer? ||
       (source.status == 'completed' && source.ai_status == 'ended' && source.ai_resultado == 'colgo_cliente') ||
       (source.status == 'no_answer' && source.ai_status == 'transferred' && source.ai_resultado == 'traspasada')
@@ -267,11 +294,11 @@ class Custom::Voice::AiDropReturn
   def current_contact?
     contact = source.contact
     thread = source.conversation
-    return false unless contact && !contact.blocked? && contact.account_id == source.account_id && source.inbox.account_id == source.account_id
+    return false if self.class.opted_out?(contact)
+    return false unless contact.account_id == source.account_id && source.inbox.account_id == source.account_id
     return false unless thread&.open? && thread.account_id == source.account_id
     return false unless thread.contact_id == contact.id && thread.inbox_id == source.inbox_id
     return false unless thread.contact_inbox&.source_id == contact.phone_number
-    return false if %w[do_not_call no_llamar].any? { |key| ActiveModel::Type::Boolean.new.cast(contact.custom_attributes&.dig(key)) }
     # The phone/account index is not unique. An opt-out or later call may live
     # on another contact, including one created while waiting for the agent.
     return false if ::Contact.where(account_id: source.account_id, phone_number: contact.phone_number).where.not(id: contact.id).exists?

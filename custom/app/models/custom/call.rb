@@ -243,11 +243,15 @@ module Custom
     # one again when it does not get the answer. The result is kept right away
     # because ai_return reads it to tell a call the AI passed to a person from one
     # that failed, and it can run before the job that stores the rest.
-    def claim_ai_report!(result)
+    def claim_ai_report!(result, revoke_callback: false)
       with_lock do
         next false if meta.dig('ai', 'report_received_at')
 
-        update!(meta: meta.merge('ai' => meta['ai'].merge('report_received_at' => Time.current.iso8601, 'resultado' => result)))
+        # Record a signed refusal now. Waiting for the report worker could
+        # allow a scheduled callback to connect after the customer opted out.
+        attributes = meta['ai'].merge('report_received_at' => Time.current.iso8601, 'resultado' => result)
+        attributes['callback_consent'] = { 'revoked_at' => Time.current.to_i } if revoke_callback
+        update!(meta: meta.merge('ai' => attributes))
         true
       end
     end

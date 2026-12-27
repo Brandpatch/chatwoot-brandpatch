@@ -37,6 +37,7 @@ module Custom
         attributes = report.slice(*REPORT_KEYS).merge('recording_sid' => report['recordingSid'])
         review = Custom::Voice::AiDropReturn.review_for(call, report)
         attributes['return_review'] = review if review
+        attributes['return_saved'] = true if review == 'ai_requested' && report['devolucionPrevia'] == true
         result = report['resultado']
         # A caller can hang up at the handoff before the report arrives.
         # Reconcile a terminal 'ended' too, but never move an active call
