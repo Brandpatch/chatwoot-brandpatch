@@ -597,6 +597,7 @@ Rails.application.routes.draw do
             scope module: :accounts do
               resources :custom_roles, only: [:index, :create, :show, :update, :destroy]
               resources :calls, only: [:index], controller: 'calls' do
+                resource :ai_callback_consent, only: %i[update destroy]
                 get :csv, on: :collection
               end
               resources :call_stats, only: [:index], controller: 'call_stats' do
