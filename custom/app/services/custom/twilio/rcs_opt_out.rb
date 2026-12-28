@@ -43,8 +43,7 @@ class Custom::Twilio::RcsOptOut
     return inspect_target(event, false) unless repair == true
 
     result = nil
-    ::Twilio::MessageLock.synchronize(inbox, sid) do
-      ::Twilio::MessageLock.lock!("twilio-rcs:#{inbox.id}:#{Digest::SHA256.hexdigest(event.from)}")
+    ::Twilio::MessageLock.synchronize(inbox, sid, rcs_source: event.from) do
       result = inspect_target(event, true)
     end
     result
@@ -62,11 +61,13 @@ class Custom::Twilio::RcsOptOut
   def verified?(event, sid, destination)
     event.sid == sid && event.account_sid == channel.account_sid && event.messaging_service_sid == channel.messaging_service_sid &&
       event.to == destination && FROM.match?(event.from) && event.direction == 'inbound' && event.status == 'received' &&
-      event.date_created && event.date_created.to_time <= Time.current && self.class.keyword?(event.body)
+      event.num_media.to_s == '0' && (event.date_sent || event.date_created) &&
+      (event.date_sent || event.date_created).to_time <= Time.current && self.class.keyword?(event.body)
   end
 
   def inspect_target(event, repair)
-    return :recorded if ::Message.exists?(account_id: inbox.account_id, source_id: event.sid)
+    prior = ::Message.where(account_id: inbox.account_id, source_id: event.sid).limit(2).to_a
+    return prior_status(prior, event) if prior.any?
 
     number = event.from.delete_prefix('rcs:')
     link = ::ContactInbox.where(inbox_id: inbox.id, source_id: number).lock(repair).first
@@ -78,10 +79,20 @@ class Custom::Twilio::RcsOptOut
     :recorded_now
   end
 
+  def prior_status(prior, event)
+    receipt = prior.first
+    return :conflict unless prior.one? && receipt.inbox_id == inbox.id && receipt.incoming? && receipt.sender_type == 'Contact'
+
+    contact = receipt.sender
+    return :conflict unless contact&.account_id == inbox.account_id && contact.phone_number == event.from.delete_prefix('rcs:')
+
+    :recorded
+  end
+
   # Bypass callbacks like InboundRecovery. Keep the original time, never
   # re-open or reassign a thread, and do not change any consent settings.
   def insert(event, number, contact, link)
-    at = event.date_created.to_time
+    at = (event.date_sent || event.date_created).to_time
     contact_id = contact&.id || ::Contact.insert!({ account_id: inbox.account_id, phone_number: number, name: number }).rows.first.first
     link_id = link&.id || ::ContactInbox.insert!({ inbox_id: inbox.id, contact_id: contact_id, source_id: number,
                                                   pubsub_token: ::ContactInbox.generate_unique_secure_token }).rows.first.first

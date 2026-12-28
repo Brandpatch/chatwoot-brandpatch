@@ -14,7 +14,7 @@ RSpec.describe Custom::Twilio::RcsOptOut do
       AccountSid: channel.account_sid, MessageSid: sid, Body: 'STOP' }
   end
   let(:payload) do
-    { 'account_sid' => channel.account_sid, 'date_created' => time.rfc2822, 'sid' => sid, 'from' => params[:From],
+    { 'account_sid' => channel.account_sid, 'date_created' => (time - 1.second).rfc2822, 'date_sent' => time.rfc2822, 'sid' => sid, 'from' => params[:From],
       'to' => destination, 'messaging_service_sid' => channel.messaging_service_sid, 'direction' => 'inbound',
       'status' => 'received', 'body' => ' Cancelar! ', 'num_media' => '0' }
   end
@@ -29,7 +29,7 @@ RSpec.describe Custom::Twilio::RcsOptOut do
     allow(channel).to receive(:client).and_return(client)
     allow(client).to receive(:messages).with(sid).and_return(resource)
     allow(resource).to receive(:fetch).and_return(event)
-    inbox
+    allow(inbox).to receive(:channel).and_return(channel)
   end
 
   it 'stores a verified opt-out once without dispatching a reply or opening a support issue' do
@@ -56,6 +56,12 @@ RSpec.describe Custom::Twilio::RcsOptOut do
     expect(Message.find_by!(source_id: sid).conversation).to eq(thread)
     expect(thread.reload).to be_resolved
     expect(contact.reload).to be_blocked
+  end
+
+  it 'leaves conflicting provider references for review' do
+    create(:message, account: inbox.account, inbox: inbox, source_id: sid, message_type: :outgoing)
+    expect(service.record(sid, destination, repair: true)).to eq(:conflict)
+    expect(Message.where(account_id: inbox.account_id, source_id: sid).count).to eq(1)
   end
 
   it 'does not infer a STOP from the callback when the original is different' do
