@@ -19,6 +19,7 @@
     "FILTERS": {
       "MISSED": "Perdidas",
       "NO_REPLY": "Sin respuesta",
+      "AI_FOLLOW_UP": "Transferencias de IA pendientes de revisión",
       "OTHER_ACTIVITY": "Otra actividad",
       "INCOMING": "Entrantes",
       "OUTGOING": "Salientes",

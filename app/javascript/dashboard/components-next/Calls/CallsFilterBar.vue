@@ -37,6 +37,7 @@ const { t } = useI18n();
 
 const ACTIVITY_ICONS = {
   missed: 'i-lucide-phone-missed',
+  ai_follow_up: 'i-lucide-clipboard-list',
   no_reply: 'i-lucide-phone-outgoing',
   incoming: 'i-lucide-phone-incoming',
   outgoing: 'i-lucide-phone-outgoing',
@@ -48,7 +49,7 @@ const ACTIVITY_ICONS = {
   ai_abandoned: 'i-lucide-bot-off',
 };
 
-const BASE_ACTIVITIES = ['missed', 'no_reply'];
+const BASE_ACTIVITIES = ['missed', 'no_reply', 'ai_follow_up'];
 const OTHER_ACTIVITIES = [
   'incoming',
   'outgoing',

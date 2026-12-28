@@ -41,6 +41,7 @@ export const CALL_ACTIVITY_PARAMS = {
   ai_resolved: { ai_status: CALL_KIND.AI_RESOLVED },
   ai_unconfirmed: { ai_status: CALL_KIND.AI_UNCONFIRMED },
   ai_handed_off: { ai_status: 'ai_handed_off' },
+  ai_follow_up: { ai_status: 'ai_follow_up' },
   ai_abandoned: { ai_status: CALL_KIND.AI_ABANDONED },
 };
 

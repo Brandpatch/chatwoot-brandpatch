@@ -44,6 +44,7 @@
     "FILTERS": {
       "MISSED": "Missed",
       "NO_REPLY": "No reply",
+      "AI_FOLLOW_UP": "AI transfers awaiting review",
       "OTHER_ACTIVITY": "Other activity",
       "INCOMING": "Incoming",
       "OUTGOING": "Outgoing",
