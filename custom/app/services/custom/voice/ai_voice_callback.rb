@@ -71,7 +71,7 @@ class Custom::Voice::AiVoiceCallback
   def eligible_number(call = nil)
     return unless POLICY.voice_selected?(source) && channel.ai_takes?(source.contact)
     return unless ENV['VOICE_AI_STREAM_URL'].to_s.start_with?('wss://') && SID.match?(source.provider_call_id)
-    return unless source.ai_resultado == 'colgo_cliente' && source.ai_status == 'ended'
+    return unless source.ai_resultado == 'colgo_cliente' && %w[ended failed].include?(source.ai_status)
 
     POLICY.new(source).eligible_number(call, review: 'ai_requested')
   end

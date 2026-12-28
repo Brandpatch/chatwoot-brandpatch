@@ -255,7 +255,12 @@ module Custom
       def joining_a_dead_call?(call)
         # If the agent left while a callback was dialing, its customer
         # must never join an empty conference, even on a late TwiML request.
-        return call.terminal? if Custom::Voice::AiDropReturn.callback?(call)
+        if Custom::Voice::AiDropReturn.callback?(call)
+          return true if call.terminal?
+          return false if agent_leg?(twilio_from)
+
+          return !Custom::Voice::AiDropReturn.pickup_allowed?(call, params)
+        end
         return false unless agent_leg?(twilio_from)
         return false unless call.outgoing?
 
@@ -331,13 +336,20 @@ module Custom
             attributes[:return_binding] = binding
             trial = Custom::Voice::AiDropReturn.trial_start
             attributes[:return_trial] = trial if trial
-            attributes[:return_voice_selected] = true if Custom::Voice::AiDropReturn.voice_selected?(call)
+            if Custom::Voice::AiDropReturn.voice_selected?(call)
+              attributes[:return_voice_selected] = true
+              consent_id = Custom::Voice::AiCallbackConsent.new(call).active_id
+              attributes[:return_consent_id] = consent_id if consent_id
+            end
           end
           call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end
 
-        stream_twiml(from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}"))
+        stream = { from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}") }
+        opt_in = Custom::Voice::AiCallbackConsent.new(call).stream_token(params[:From], params[:To])
+        stream[:callback_opt_in] = opt_in if opt_in
+        stream_twiml(**stream)
       end
 
       def stream_twiml(**parameters)

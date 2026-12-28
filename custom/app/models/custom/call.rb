@@ -243,12 +243,24 @@ module Custom
     # one again when it does not get the answer. The result is kept right away
     # because ai_return reads it to tell a call the AI passed to a person from one
     # that failed, and it can run before the job that stores the rest.
-    def claim_ai_report!(result)
+    def claim_ai_report!(result, revoke_callback: false, do_not_call: false)
       with_lock do
-        next false if meta.dig('ai', 'report_received_at')
+        attributes = meta['ai'].dup
+        first = !attributes['report_received_at']
+        attributes.merge!('report_received_at' => Time.current.iso8601, 'resultado' => result) if first
 
-        update!(meta: meta.merge('ai' => meta['ai'].merge('report_received_at' => Time.current.iso8601, 'resultado' => result)))
-        true
+        # A corrected signed report may withdraw permission, but never replace
+        # the first result, enqueue another job or move the withdrawal forward.
+        if revoke_callback || do_not_call
+          consent = attributes.fetch('callback_consent', {}).dup
+          consent['revoked_at'] ||= Time.current.to_i
+          consent['caller_revoked_at'] ||= Time.current.to_i if consent['revoked_by']
+          # A permanent refusal can accompany another reason for the handoff.
+          consent['do_not_call'] = true if do_not_call
+          attributes['callback_consent'] = consent
+        end
+        update!(meta: meta.merge('ai' => attributes)) if attributes != meta['ai']
+        first
       end
     end
 
