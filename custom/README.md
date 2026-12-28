@@ -473,11 +473,16 @@ carga el esquema y después migra— pero no sirve como referencia; mirar la bas
 
 **A quién le queda la conversación.** La decide `Custom::Call#assign_conversation_to!`,
 en un solo lugar: si la llamada creó la conversación, se la lleva quien
-contesta; si ya existía, se respeta a su dueño, que venía trabajándola. La
-distinción se apoya en `conversation_created`, un flag que `InboundCallBuilder`
-estampa en `calls.meta`. Hacía falta porque el auto-assignment del inbox pone
-dueño al crearse la conversación, eligiéndolo con su propio round robin, que no
-sabe nada de llamadas y hasta elige a alguien que ya está en una.
+contesta; si ya existía, se respeta a su dueño **si es un agente humano** que
+venía trabajándola. Un AgentBot (o una conversación sin dueño) no cuenta como
+dueño que respetar: sigue el mismo ciclo de la llamada (timbre, escalamiento y
+claim) y queda con quien la atiende. Las dos distinciones se apoyan en
+`conversation_created` y `conversation_had_human_owner`, flags que
+`InboundCallBuilder` estampa en `calls.meta` al crear la llamada (antes de
+cualquier asignación del timbre). `conversation_created` hacía falta porque el
+auto-assignment del inbox pone dueño al crearse la conversación, eligiéndolo
+con su propio round robin, que no sabe nada de llamadas y hasta elige a alguien
+que ya está en una.
 
 **A quién le suena primero.** `CallRouter` acepta un `preferred_agent_id` para
 timbrarle primero al agente que ya venía atendiendo el hilo. No relaja la
