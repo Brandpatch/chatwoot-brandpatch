@@ -48,6 +48,8 @@ export const FEATURE_FLAGS = {
   CHANNEL_VOICE_BRANDPATCH: 'channel_voice_brandpatch',
   AUTO_DIALER_BRANDPATCH: 'auto_dialer_brandpatch',
   AGENT_AVAILABILITY_BRANDPATCH: 'agent_availability_brandpatch',
+  LIVE_ASSIST_BRANDPATCH: 'live_assist_brandpatch',
+  LIVE_ASSIST_CALLS_BRANDPATCH: 'live_assist_calls_brandpatch',
   CONTACT_CHATWOOT_SUPPORT_TEAM: 'contact_chatwoot_support_team',
   CAPTAIN_CUSTOM_TOOLS: 'custom_tools',
   CAPTAIN_V2: 'captain_integration_v2',
