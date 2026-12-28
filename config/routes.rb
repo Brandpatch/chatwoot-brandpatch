@@ -611,6 +611,8 @@ Rails.application.routes.draw do
               resources :training_pauses, only: %i[index update destroy], controller: 'training_pauses'
               # Daily availability timeline, optionally filtered by agent_id.
               resource :agent_availability, only: [:show], controller: 'agent_availability'
+              # Singular: the address and the token of the live assistant for whoever asks.
+              resource :live_assist, only: [:show], controller: 'live_assist'
               resources :inboxes, only: [] do
                 resource :conference, only: %i[create destroy], controller: 'conference' do
                   get :token, on: :member

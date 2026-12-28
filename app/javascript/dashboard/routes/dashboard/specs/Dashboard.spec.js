@@ -100,6 +100,7 @@ describe('Dashboard', () => {
           MobileSidebarLauncher: true,
           CopilotLauncher: true,
           CopilotContainer: true,
+          LiveAssistContainer: true,
           FloatingCallWidget: true,
           AddAccountModal: true,
           WootKeyShortcutModal: true,

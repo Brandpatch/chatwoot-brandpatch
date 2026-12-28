@@ -506,6 +506,7 @@ module Custom
         conference_sid = ensure_conference_sid!(call)
 
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          add_live_assist_stream(response, call)
           response.dial do |dial|
             dial.conference(
               conference_sid,
@@ -522,6 +523,23 @@ module Custom
             )
           end
         end.to_s
+      end
+
+      # A copy of the agent's leg for the live assistant, only when the agent's
+      # browser asked for it. The call never depends on it: everything that can
+      # fail is worked out before the response is touched, and an error leaves
+      # the same TwiML as always.
+      def add_live_assist_stream(response, call)
+        return unless params[:live_assist] == '1' && agent_leg?(twilio_from)
+
+        stream = Custom::LiveAssist::CallStream.new(call: call, identity: participant_label_for(twilio_from), leg_sid: params[:CallSid]).attributes
+        return unless stream
+
+        response.start do |start|
+          start.stream(url: stream[:url], track: 'both_tracks') { |noun| noun.parameter(name: 'token', value: stream[:token]) }
+        end
+      rescue StandardError => e
+        Rails.logger.error("LIVE_ASSIST_STREAM_FAILED call=#{call.id} error=#{e.class.name}")
       end
 
       def ensure_conference_sid!(call)

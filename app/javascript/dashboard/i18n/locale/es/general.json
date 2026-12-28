@@ -19,5 +19,14 @@
   "ONLINE_AGENTS_PANEL": {
     "TITLE": "Agentes en línea",
     "EMPTY": "Ningún agente en línea"
+  },
+  "LIVE_ASSIST": {
+    "TITLE": "Asistente en vivo",
+    "SOON": "Se está acabando el tiempo",
+    "LATE": "Un cliente lleva demasiado esperando",
+    "CARD": "Hay pasos por seguir",
+    "INSERT_ON_NOTE": "Estás escribiendo una nota privada. Cambia a Responder para insertar el texto.",
+    "INSERT_ELSEWHERE": "Abre primero esa conversación para insertar el texto.",
+    "INSERT_CLOSED": "Ahora mismo no se puede escribir una respuesta aquí, así que el texto no se insertó."
   }
 }

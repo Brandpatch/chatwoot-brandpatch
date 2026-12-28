@@ -20,6 +20,8 @@ class TwilioVoiceClient extends EventTarget {
     this.activeConnection = null;
     this.initialized = false;
     this.inboxId = null;
+    // Set by the live assistant's panel when this agent's calls may be heard.
+    this.liveAssist = false;
   }
 
   async initializeDevice(inboxId) {
@@ -111,6 +113,7 @@ class TwilioVoiceClient extends EventTarget {
       conversation_id: conversationId,
       call_sid: callSid,
     };
+    if (this.liveAssist) params.live_assist = '1';
 
     const connection = await this.device.connect({ params });
     this.activeConnection = connection;
