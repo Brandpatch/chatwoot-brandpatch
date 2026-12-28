@@ -19,7 +19,7 @@ class Custom::Voice::AiCallbackConsent
       next false unless scope == SCOPE && recording_second.is_a?(Integer) && expires_at.is_a?(Integer)
       next false unless (0...call.meta.dig('ai', 'segundos').to_i).cover?(recording_second)
       next false unless call.ended_at.is_a?(Integer) && call.ended_at <= now && expires_at > now && expires_at <= call.ended_at + MAX_SECONDS
-      next false if POLICY.opted_out?(call.contact)
+      next false if POLICY.opted_out?(call.contact, since: call.created_at)
       next false unless POLICY.voice_selected?(call) && evidence?(call)
       next false if call.meta.dig('ai', 'callback_consent') || call.meta.dig('ai', 'motivo') == 'no_llamar'
 
@@ -52,13 +52,14 @@ class Custom::Voice::AiCallbackConsent
   # Cache only the identity of the grant at admission. A new grant must
   # never authorize an older stream, queued request or already ringing leg.
   def active_id
-    return if POLICY.opted_out?(call.contact) || call.account.brandpatch_inbound_calls_paused?
+    return if call.account.brandpatch_inbound_calls_paused?
 
     # The provider check and the dial can run in the same job while a
     # separate request revokes permission. Never reuse its cached read.
     Custom::Call.uncached do
       prior = latest
       next unless prior && prior.created_at < call.created_at
+      next if POLICY.opted_out?(call.contact, since: prior.created_at)
 
       grant = prior.meta.dig('ai', 'callback_consent')
       next unless grant['scope'] == SCOPE && !grant['revoked_at'] && grant['expires_at'] > Time.current.to_i

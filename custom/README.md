@@ -817,7 +817,13 @@ que la persona no pidió el traspaso.
 
 El cliente puede revocar el permiso por voz. El informe firmado incluye
 `revocarDevolucion` y el rechazo queda registrado al recibir el informe,
-incluso si todavía no se ha procesado la transcripción. Si quien contesta
+incluso si todavía no se ha procesado la transcripción. Una corrección
+firmada puede cancelar solicitudes pendientes del mismo contacto en otros
+buzones de la cuenta y corregir las instrucciones de devolución ya publicadas.
+En el canal normal, `motivo: no_llamar` bloquea también las devoluciones
+futuras. Si hay otro motivo de traspaso o se corta la llamada, el informe
+puede conservar ese motivo y enviar a la vez `revocarDevolucion: true` y
+`noLlamarPermanente: true` para registrar el mismo bloqueo. Si quien contesta
 indica que es un número equivocado, el informe de la devolución también
 revoca el permiso. El administrador puede usar `DELETE` en la misma ruta de
 la grabación original. Para renovar el permiso se requiere una nueva

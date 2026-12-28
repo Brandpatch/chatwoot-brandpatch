@@ -43,7 +43,12 @@ module Custom
       end
 
       def add_note!(conversation)
-        note = I18n.t('conversations.voice.language_menu_hangup_note', locale: call.account.locale)
+        key = if Custom::Voice::AiDropReturn.opted_out?(call.contact)
+                'conversations.voice.language_menu_hangup_no_callback'
+              else
+                'conversations.voice.language_menu_hangup_note'
+              end
+        note = I18n.t(key, locale: call.account.locale, default: I18n.t(key, locale: :en))
         Messages::MessageBuilder.new(nil, conversation, { content: note, private: true }).perform
       end
     end

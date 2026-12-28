@@ -4,6 +4,7 @@
 # Do not load Rails, credentials, workers or a Twilio client.
 abort 'Run in an isolated process' if defined?(Rails)
 require 'minitest/autorun'
+require 'json'
 require 'openssl'
 require 'ostruct'
 require 'socket'
@@ -22,6 +23,7 @@ end
 
 class Integer
   def seconds = self
+  def minutes = self * 60
 end
 
 class String
@@ -34,13 +36,21 @@ end
 
 class ApplicationJob
   def self.queue_as(*) = nil
+  def self.perform_later(*) = nil
   def self.set(wait:) = OpenStruct.new.tap { |job| job.define_singleton_method(:perform_later) { |id| [wait, id] } }
 end
 
 class ApplicationController
+  attr_accessor :request, :params
   def self.skip_before_action(*) = nil
-  def self.before_action(*) = nil
+  def self.before_action(name, *) = @guard = name
+  def self.guard = @guard
+  def head(status) = status
   def self.delegate(*) = nil
+end
+
+module ActiveSupport
+  SecurityUtils = OpenSSL
 end
 
 module I18n
@@ -48,7 +58,7 @@ module I18n
     [lang, YAML.load_file(File.expand_path("../config/locales/#{lang}.yml", __dir__), aliases: true).fetch(lang)]
   end
 
-  def self.t(key, locale:, default: nil) = LOCALES.fetch(locale.to_s).dig(*key.split('.')) || default
+  def self.t(key, locale:, default: nil, **) = LOCALES.fetch(locale.to_s).dig(*key.split('.')) || default
 end
 
 module Twilio
@@ -89,13 +99,40 @@ class Rows < Array
   def not(id:) = Rows.new(reject { |row| Array(id).include?(row.id) })
   def active = Rows.new(reject(&:terminal?))
   def chat = where(private: false)
-  def exists?(condition = nil) = condition ? any?(&:opt_out) : any?
+  def exists?(condition = nil)
+    return any? unless condition
+    return any?(&:opt_out) unless condition.first.include?('callback_consent')
+
+    any? do |row|
+      ai = row.meta&.dig('ai') || {}
+      consent = ai['callback_consent'] || {}
+      refusal = consent[consent['revoked_by'] ? 'caller_revoked_at' : 'revoked_at']
+      row.opt_out || ai['motivo'] == 'no_llamar' || consent['do_not_call'] || (refusal && refusal >= condition.last)
+    end
+  end
 end
 
-module Custom
-  class Call < OpenStruct
-    TERMINAL_STATUSES = %w[completed no_answer failed rejected].freeze
+# Load the real signed-report claim without loading Active Record.
+class ApplicationRecord < OpenStruct
+  class << self
+    attr_accessor :table_name
+    def store_accessor(*) = nil
+    def enum(*) = nil
+    def belongs_to(*) = nil
+    def has_one_attached(*) = nil
+    def validates(*) = nil
+    def scope(*) = nil
+  end
+end
 
+require_relative '../custom/app/models/custom/call'
+
+module Custom
+  class HandoffAssignmentJob
+    def self.schedule(_conversation_id, _created_at, call_id:) = nil
+  end
+
+  class Call
     class << self
       attr_accessor :rows
 
@@ -188,6 +225,7 @@ end
 class Message
   class << self
     attr_accessor :rows
+    def find_by(**attrs) = rows.where(**attrs).first
     def where(**attrs) = rows.where(**attrs)
   end
 end
@@ -195,6 +233,7 @@ end
 class Contact
   class << self
     attr_accessor :rows
+    def find_by(**attrs) = rows.where(**attrs).first
     def where(**attrs) = rows.where(**attrs)
   end
 end
@@ -229,10 +268,12 @@ require_relative '../custom/app/services/custom/voice/ai_callback_consent'
 require_relative '../custom/app/jobs/custom/voice/ai_report_job'
 require_relative '../custom/app/services/custom/voice/ai_voice_callback'
 require_relative '../custom/app/services/custom/voice/ai_handoff_follow_up'
+require_relative '../custom/app/services/custom/voice/language_menu_hangup_follow_up'
 require_relative '../custom/app/services/custom/voice/dialer_call_builder'
 require_relative '../custom/app/services/custom/voice/dialer_customer_leg'
 require_relative '../custom/app/services/custom/voice/caller_presence'
 require_relative '../custom/app/controllers/custom/twilio/voice_controller'
+require_relative '../custom/app/controllers/custom/voice_ai/reports_controller'
 
 # Keep the real policy, claim and SID binding. Isolate the two boundaries
 # that would otherwise contact a provider or create a Rails message.
@@ -491,6 +532,149 @@ class AiDropReturnTest < Minitest::Test
     end
   end
 
+  def test_late_signed_refusal_survives_replay_and_stale_report_processing
+    @ai.delete('report_received_at')
+    assert @source.claim_ai_report!('colgo_cliente')
+    received = @source.meta.dig('ai', 'report_received_at')
+    at = Time.current.to_i
+    refute @source.claim_ai_report!('resuelta', revoke_callback: true)
+    Time.advance(1)
+    refute @source.claim_ai_report!('resuelta', revoke_callback: true)
+    assert_equal received, @source.meta.dig('ai', 'report_received_at')
+    assert_equal 'colgo_cliente', @source.ai_resultado
+    assert_equal at, @source.meta.dig('ai', 'callback_consent', 'revoked_at')
+    refute @source.claim_ai_report!('error', do_not_call: true)
+    attrs = Custom::Voice::AiReportJob.new.send(:ai_attributes, @source, @report.merge('motivo' => nil))
+    refute attrs.key?('return_review')
+    @source.merge_ai!(attrs)
+    assert @source.meta.dig('ai', 'callback_consent', 'do_not_call')
+    run_review
+    refute @source.meta.key?('return_claimed_at')
+    assert_empty @channel.targets
+  end
+
+  def receive_report(report, signed: true)
+    controller = Custom::VoiceAi::ReportsController.new
+    body = JSON.generate(report)
+    digest = OpenSSL::HMAC.hexdigest('SHA256', 'offline-fixture', body)
+    headers = signed ? { 'X-Voice-Signature' => "sha256=#{digest}" } : {}
+    controller.request = OpenStruct.new(raw_post: body, headers: headers)
+    controller.send(controller.class.guard) || controller.create
+  end
+
+  def test_signed_permanent_refusal_keeps_the_primary_reason_and_applies_to_future_inboxes
+    ['hablar_con_una_persona', 'reembolso', nil].each do |reason|
+      setup
+      @ai.delete('report_received_at')
+      @ai.delete('return_review')
+      report = @report.except('devolucion').merge('revocarDevolucion' => true, 'noLlamarPermanente' => true, 'motivo' => reason)
+      assert_equal :unauthorized, receive_report(report, signed: false)
+      refute @source.meta.dig('ai', 'callback_consent')
+      assert_equal :accepted, receive_report(report)
+      assert @source.meta.dig('ai', 'callback_consent', 'do_not_call')
+      job = Custom::Voice::AiReportJob.new
+      @source.merge_ai!(job.send(:ai_attributes, @source, report))
+      assert @source.meta.dig('ai', 'motivo') == reason
+      job.send(:add_note!, @source, report)
+      assert_includes @thread.notes.last, I18n.t('conversations.voice.ai_report.no_callback', locale: :en)
+      @source.inbox_id = 30
+      assert Policy.opted_out?(@contact, since: Time.current + 86_400)
+    end
+  end
+
+  def test_permanent_signal_requires_the_normal_channel_and_both_booleans_unless_the_reason_is_no_llamar
+    report = @report.merge('revocarDevolucion' => true, 'noLlamarPermanente' => true)
+    [{ 'canal' => 'whatsapp' }, { 'revocarDevolucion' => 'true' }, { 'noLlamarPermanente' => 'true' }].each do |change|
+      setup
+      assert_equal :ok, receive_report(report.merge(change))
+      refute Policy.opted_out?(@contact, since: Time.current + 86_400)
+    end
+    assert_equal :ok, receive_report(@report.merge('motivo' => 'no_llamar'))
+    assert Policy.opted_out?(@contact, since: Time.current + 86_400)
+  end
+
+  def test_corrected_report_replaces_callback_advice_once_in_the_original_private_notes
+    @ai.merge!('report_note_id' => 10, 'return_unavailable_note_id' => 11)
+    ["AI result.\nCall the customer.", 'The caller requested a callback.'].each_with_index do |content, index|
+      note = OpenStruct.new(id: 10 + index, conversation_id: 4, account_id: 9, private: true, content: content, writes: 0)
+      note.define_singleton_method(:update!) { |content:| self.content = content; self.writes += 1 }
+      Message.rows << note
+    end
+    refusal = @report.except('devolucion').merge('revocarDevolucion' => true)
+    2.times { assert_equal :ok, receive_report(refusal) }
+    assert_equal [1, 1], Message.rows.map(&:writes)
+    assert_equal ['AI result.', I18n.t('conversations.voice.ai_report.no_callback', locale: :en)], Message.rows.map(&:content)
+    assert_empty @thread.notes
+  end
+
+  def test_signed_withdrawal_on_an_older_call_vetoes_pending_requests_across_inboxes
+    with_voice do
+      prepare_grant
+      attest
+      process_standing
+      old = Call.new(@source.to_h.merge(id: 19, inbox_id: 8, created_at: Time.current - 800, meta: { 'ai' => {} }))
+      Call.rows << old
+      assert @verifier.current?
+      assert old.claim_ai_report!('resuelta', revoke_callback: true)
+      refute @verifier.current?
+      @ai.delete('return_saved')
+      assert_nil @workflow.eligible_number(review: 'ai_requested')
+      run_review
+      assert_empty @channel.targets
+      old.account_id = 10
+      assert_equal Number, @workflow.eligible_number(review: 'ai_requested')
+    end
+  end
+
+  def test_new_contact_opt_out_beats_the_loaded_association_when_an_agent_joins
+    @workflow.perform
+    outbound = Call.rows.last
+    Contact.rows[0] = OpenStruct.new(@contact.to_h.merge(custom_attributes: { 'no_llamar' => true }))
+    Custom::Voice::DialerCustomerLeg.new(call: outbound).dial!
+    assert_equal 'return_suppressed', outbound.dialer['end_reason']
+    assert_empty @channel.targets
+  end
+
+  def test_a_new_explicit_request_after_withdrawal_still_respects_a_do_not_call_instruction
+    prior = Call.new(@source.to_h.merge(id: 9, created_at: Time.current - 800,
+                                       meta: { 'ai' => { 'callback_consent' => { 'revoked_at' => @source.created_at.to_i - 1 } } }))
+    Call.rows << prior
+    assert_equal Number, @workflow.eligible_number
+    prior.meta['ai']['motivo'] = 'no_llamar'
+    assert_nil @workflow.eligible_number
+  end
+
+  def test_caller_withdraws_a_one_time_request_while_ringing
+    with_voice do
+      run_review
+      outbound = Call.rows.last
+      assert_equal [Number], @channel.targets
+      refute @source.claim_ai_report!('colgo_cliente', revoke_callback: true)
+      payload = { CallStatus: 'in-progress', CallSid: outbound.provider_call_id, AnsweredBy: 'human', To: Number }
+      assert_nil Custom::Voice::AiVoiceCallback.new(@source).answer!(payload)
+      assert_equal 'no_answer', outbound.status
+      refute outbound.ai?
+    end
+  end
+
+  def test_staff_are_not_advised_to_call_after_a_chat_refusal
+    @inbox.define_singleton_method(:unavailable) do
+      Message.rows << OpenStruct.new(id: 42, account_id: 9, conversation_id: 40, private: true, sender_type: 'AgentBot', opt_out: true)
+      true
+    end
+    @workflow.perform
+    assert_empty @thread.notes
+    job = Custom::Voice::AiReportJob.new
+    job.send(:add_note!, @source, @report.merge('resumen' => 'Call the customer back'))
+    assert_includes @thread.notes.pop, I18n.t('conversations.voice.ai_report.no_callback', locale: :en)
+    @thread.assigned_entity = OpenStruct.new(blank?: false)
+    @source.meta = {}
+    @source.routing_deferred = true
+    @account.locale = :es
+    Custom::Voice::LanguageMenuHangupFollowUp.new(call: @source).perform
+    assert_equal [I18n.t('conversations.voice.language_menu_hangup_no_callback', locale: :en)], @thread.notes
+  end
+
   def test_rejects_an_earlier_recording_after_withdrawal_even_if_an_admin_submits_it_later
     with_voice do
       prepare_grant
@@ -728,12 +912,15 @@ class AiDropReturnTest < Minitest::Test
     @workflow.perform
     outbound = Call.rows.last
     controller = Custom::Twilio::VoiceController.new
-    controller.define_singleton_method(:twilio_from) { Number }
+    controller.params = { From: 'client:agent-50-account-9' }
     refute controller.send(:joining_a_dead_call?, outbound)
+    controller.params = { From: @channel.phone_number, To: Number, CallSid: 'fake', dialer_sid: outbound.provider_call_id }
+    assert controller.send(:joining_a_dead_call?, outbound)
     @channel.during_create = lambda do
       refute outbound.mutex.owned?
       refute @source.mutex.owned?
       assert_nil outbound.dialer['customer_call_sid']
+      refute controller.send(:joining_a_dead_call?, outbound)
       outbound.status = 'no_answer'
       Custom::Voice::Provider::Twilio::ConferenceService.new(call: outbound).end_conference
       assert_nil outbound.closed_sid
@@ -742,6 +929,28 @@ class AiDropReturnTest < Minitest::Test
     assert_equal [Number], @channel.targets
     assert_equal 'fake', outbound.closed_sid
     assert controller.send(:joining_a_dead_call?, outbound)
+  end
+
+  def test_customer_pickup_rechecks_the_claim_and_contact_without_changing_sales_or_manual_calls
+    @workflow.perform
+    outbound = Call.rows.last
+    Custom::Voice::DialerCustomerLeg.new(call: outbound).dial!
+    outbound.status = 'in_progress'
+    controller = Custom::Twilio::VoiceController.new
+    params = { From: @channel.phone_number, To: Number, CallSid: 'fake', dialer_sid: outbound.provider_call_id }
+    { To: '+12025550100', CallSid: 'other', dialer_sid: 'other' }.each do |key, value|
+      controller.params = params.merge(key => value)
+      assert controller.send(:joining_a_dead_call?, outbound)
+    end
+    controller.params = params
+    refute controller.send(:joining_a_dead_call?, outbound)
+    assert_equal :ok, receive_report(@report.except('devolucion').merge('revocarDevolucion' => true))
+    assert controller.send(:joining_a_dead_call?, outbound)
+    assert_equal [Number], @channel.targets
+    [nil, { 'phase' => 'dialing' }].each do |dialer|
+      outbound.dialer = dialer
+      refute controller.send(:joining_a_dead_call?, outbound)
+    end
   end
 
   def test_stale_conference_event_cannot_undo_the_claim_or_lose_the_customer_sid

@@ -35,6 +35,8 @@ module Custom
       # reached us, from whatever the report said by then. This corrects it.
       def ai_attributes(call, report)
         attributes = report.slice(*REPORT_KEYS).merge('recording_sid' => report['recordingSid'])
+        attributes.delete('motivo') if call.meta.dig('ai', 'motivo') == 'no_llamar'
+        attributes['callback_advice'] = true if callback_requested?(report)
         review = Custom::Voice::AiDropReturn.review_for(call, report)
         attributes['return_review'] = review if review
         attributes['return_saved'] = true if review == 'ai_requested' && report['devolucionPrevia'] == true
@@ -55,10 +57,21 @@ module Custom
         end.join("\n")
       end
 
+      def callback_requested?(report)
+        report['devolucion'] || report['devolucionPrevia'] || report['motivo'] == 'pedir_llamada'
+      end
+
       def add_note!(call, report)
         lines = [text(call, 'title', result: text(call, "result.#{report['resultado']}", default: report['resultado'].to_s))]
-        lines << text(call, 'reason', reason: report['motivo']) if report['motivo'].present?
-        lines << text(call, 'summary', summary: report['resumen']) if report['resumen'].present?
+        stale = callback_requested?(report) && Custom::Voice::AiDropReturn.opted_out?(call.contact, since: call.created_at)
+        # A delayed summary can still advise the team to make a cancelled call.
+        unless stale
+          lines << text(call, 'reason', reason: report['motivo']) if report['motivo'].present?
+          lines << text(call, 'summary', summary: report['resumen']) if report['resumen'].present?
+        end
+        if stale || call.meta.dig('ai', 'callback_consent', 'do_not_call')
+          lines << text(call, 'no_callback', default: I18n.t('conversations.voice.ai_report.no_callback', locale: :en))
+        end
         Messages::MessageBuilder.new(nil, call.conversation, { content: lines.join("\n"), private: true }).perform
       end
 

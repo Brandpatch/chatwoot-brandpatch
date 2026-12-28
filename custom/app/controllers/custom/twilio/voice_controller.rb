@@ -255,7 +255,12 @@ module Custom
       def joining_a_dead_call?(call)
         # If the agent left while a callback was dialing, its customer
         # must never join an empty conference, even on a late TwiML request.
-        return call.terminal? if Custom::Voice::AiDropReturn.callback?(call)
+        if Custom::Voice::AiDropReturn.callback?(call)
+          return true if call.terminal?
+          return false if agent_leg?(twilio_from)
+
+          return !Custom::Voice::AiDropReturn.pickup_allowed?(call, params)
+        end
         return false unless agent_leg?(twilio_from)
         return false unless call.outgoing?
 
