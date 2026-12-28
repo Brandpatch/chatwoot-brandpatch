@@ -44,6 +44,8 @@ RSpec.describe 'Voice call conversation assignment' do
     end
 
     it 'assigns a preexisting conversation with no owner to the answering agent' do
+      conversation.reload
+
       call.assign_conversation_to!(agent.id)
 
       expect(conversation.reload).to have_attributes(assignee_id: agent.id, assignee_agent_bot_id: nil)
