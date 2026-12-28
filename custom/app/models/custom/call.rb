@@ -63,8 +63,8 @@ module Custom
 
     store_accessor :meta, :conference_sid, :twilio_conference_sid, :recording_sid,
                    :parent_call_sid, :initiated_at, :ended_at, :accepted_broadcast_at,
-                   :conversation_created, :failure_reason, :provider_error_code, :routing_deferred, :language, :caller_id,
-                   :dialer
+                   :conversation_created, :conversation_had_human_owner, :failure_reason, :provider_error_code,
+                   :routing_deferred, :language, :caller_id, :dialer
 
     enum :provider, { twilio: 0, whatsapp: 1 }
     enum :direction, { incoming: 0, outgoing: 1 }
@@ -162,8 +162,8 @@ module Custom
       dialer&.dig('customer_call_sid') || provider_call_id
     end
 
-    # The conversation of a call belongs to whoever answers it, unless somebody
-    # was already working it.
+    # The conversation of a call belongs to whoever answers it, unless a human
+    # agent was already working it.
     #
     # For a conversation this call created, the owner follows the call: each ring
     # turn hands it to the agent whose phone is ringing, and answering leaves it
@@ -176,10 +176,14 @@ module Custom
     # a round robin that knows nothing about calls, and would pick the very
     # agents the router just refused to ring.
     #
-    # A conversation that already existed has a real owner who was working it,
-    # and that one is respected — the ring turn never takes it away.
+    # A conversation that already existed is respected only when a person was
+    # working it: an AgentBot (or no owner at all) has not taken the chat, so the
+    # conversation follows the call the same way a new one does. InboundCallBuilder
+    # stamps conversation_had_human_owner before the first ring, because a human
+    # assigned by an earlier ring turn of this same call is not the pre-existing
+    # owner the guard has to protect.
     def assign_conversation_to!(user_id)
-      return if conversation.assigned_entity.present? && !conversation_created
+      return if !conversation_created && conversation_owned_by_human?
 
       # Silently: the call is what the agent has to be told about, and the
       # assignment alert would announce it as a chat. See Custom::Conversation.
@@ -457,6 +461,18 @@ module Custom
         data[:ai_handoff_first_call] = true if conversation_created == true
       end
       data
+    end
+
+    private
+
+    # Whether the conversation already had a human agent working it when this
+    # call arrived. The flag is stamped on the call before the first ring; calls
+    # created before the flag existed fall back to the owner the conversation
+    # has now, which is the old rule (and a bot-only conversation has nobody).
+    def conversation_owned_by_human?
+      return conversation.assignee_id.present? unless meta&.key?('conversation_had_human_owner')
+
+      ActiveModel::Type::Boolean.new.cast(meta['conversation_had_human_owner'])
     end
   end
 end

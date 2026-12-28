@@ -118,8 +118,13 @@ module Custom
           direction: :incoming,
           status: 'ringing',
           provider_call_id: call_sid,
-          meta: { 'initiated_at' => Time.zone.now.to_i, 'conversation_created' => @conversation_created.present?,
-                   'routing_deferred' => defer_routing.present? }
+          meta: { 'initiated_at' => Time.zone.now.to_i,
+                  'conversation_created' => @conversation_created.present?,
+                  # Read before the first ring can assign one: only a human agent
+                  # already working the thread is an owner to respect, not an
+                  # AgentBot. See Custom::Call#assign_conversation_to!.
+                  'conversation_had_human_owner' => conversation.assignee_id.present?,
+                  'routing_deferred' => defer_routing.present? }
                   .merge(extra_meta.stringify_keys)
         )
         call.update!(conference_sid: call.default_conference_sid) if call.twilio?
