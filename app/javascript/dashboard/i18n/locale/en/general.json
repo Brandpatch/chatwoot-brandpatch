@@ -19,5 +19,14 @@
   "ONLINE_AGENTS_PANEL": {
     "TITLE": "Online agents",
     "EMPTY": "No agents online"
+  },
+  "LIVE_ASSIST": {
+    "TITLE": "Live assistant",
+    "SOON": "Time is almost up",
+    "LATE": "A customer has waited too long",
+    "CARD": "There are steps to follow",
+    "INSERT_ON_NOTE": "You are writing a private note. Switch to Reply to insert the text.",
+    "INSERT_ELSEWHERE": "Open that conversation first to insert the text.",
+    "INSERT_CLOSED": "A reply cannot be written here right now, so the text was not inserted."
   }
 }
