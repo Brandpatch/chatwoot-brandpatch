@@ -7,6 +7,7 @@ class Twilio::IncomingMessageService
 
   def perform
     return if twilio_channel.blank?
+    return Custom::Twilio::RcsOptOut.new(inbox).receive(params) if Custom::Twilio::RcsOptOut.matches?(params)
     return if params[:NumMedia].to_i.positive? && already_received?
 
     # Keep network downloads outside the transaction. Contact/conversation
