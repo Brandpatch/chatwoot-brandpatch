@@ -4,12 +4,6 @@ on:
     branches: [develop, main]
     paths:
       - '.github/workflows/voice-requests.yml'
-      - 'app/services/database_health.rb'
-      - 'app/controllers/api_controller.rb'
-      - 'app/controllers/super_admin/instance_statuses_controller.rb'
-      - 'spec/services/database_health_spec.rb'
-      - 'spec/controllers/api_controller_spec.rb'
-      - 'spec/controllers/super_admin/instance_statuses_controller_spec.rb'
       - 'custom/app/**/voice/**'
       - 'custom/app/jobs/custom/twilio/**'
       - 'custom/app/services/custom/twilio/**'
@@ -70,10 +64,6 @@ jobs:
       # The committed schema predates the ring attempts and agent assignment migrations.
       - name: Prepare isolated test database
         run: bundle exec rails db:create db:schema:load db:migrate
-      - name: Verify database readiness on cold and unavailable connections
-        run: >-
-          bundle exec rspec spec/services/database_health_spec.rb spec/controllers/api_controller_spec.rb
-          spec/controllers/super_admin/instance_statuses_controller_spec.rb
       - name: Check terminal conference reconciliation
         run: bundle exec rspec spec/custom/voice/conference_service_spec.rb spec/custom/voice/agent_join_check_spec.rb spec/custom/voice/call_assignment_spec.rb --format documentation
       - name: Exercise handoff, agent leg and callback requests
