@@ -80,6 +80,29 @@ describe('useUISettings', () => {
     );
   });
 
+  it('puts the live assistant first, unless the agent moved it', () => {
+    const settings = getUISettingsMock.value;
+    const { conversationSidebarItemsOrder } = useUISettings();
+    const saveOrder = (...names) => {
+      getUISettingsMock.value = {
+        ...settings,
+        conversation_sidebar_items_order: names.map(name => ({ name })),
+      };
+      return conversationSidebarItemsOrder.value.map(({ name }) => name);
+    };
+
+    expect(saveOrder('macros', 'contact_notes').slice(0, 3)).toEqual([
+      'live_assist',
+      'macros',
+      'contact_notes',
+    ]);
+    expect(saveOrder('macros', 'live_assist').slice(0, 2)).toEqual([
+      'macros',
+      'live_assist',
+    ]);
+    getUISettingsMock.value = settings;
+  });
+
   it('returns correct contact sidebar items order', () => {
     const { contactSidebarItemsOrder } = useUISettings();
     expect(contactSidebarItemsOrder.value).toEqual(

@@ -1,12 +1,15 @@
 <script setup>
-// [brandpatch] Opens and closes the live assistant from the sidebar, the one
-// place that is on every screen and covers neither the reply box nor the call
-// widget. Its colour and number say what is waiting while the panel is closed.
+// [brandpatch] The live assistant in the menu, the one place that is on every
+// screen: how many customers wait, who, and the way to the help of the
+// conversation, also after the agent closed it.
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
-import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
+import { urgentOf } from 'dashboard/helper/liveAssist';
+import { CLOCK_LOOKS } from 'dashboard/helper/liveAssistView';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
+import LiveAssistPopover from './LiveAssistPopover.vue';
+import LiveAssistWaiting from './LiveAssistWaiting.vue';
 
 defineProps({
   isCollapsed: {
@@ -16,70 +19,81 @@ defineProps({
 });
 
 const { t } = useI18n();
-const liveAssist = useLiveAssistStore();
-const { isAvailable, isOpen, toggle } = useLiveAssist();
+const { isAvailable, clocks, openConversationId, callView, openSection } =
+  useLiveAssist();
 
-const LEVEL_STYLES = {
-  soon: { text: 'text-n-amber-11', badge: 'bg-n-amber-4 text-n-amber-11' },
-  late: {
-    text: 'text-n-ruby-11',
-    badge: 'bg-n-ruby-9 text-white motion-safe:animate-loader-pulse',
-  },
-  card: { text: 'text-n-iris-11', badge: 'bg-n-iris-9 text-white' },
+const BADGES = {
+  soon: 'bg-n-amber-4 text-n-amber-12',
+  late: 'bg-n-ruby-9 text-white motion-safe:animate-loader-pulse',
 };
 
-const levelStyle = computed(() => LEVEL_STYLES[liveAssist.level]);
+// A number here is somebody who waits, and nothing else.
+const urgent = computed(() => urgentOf(clocks.value));
 
 const title = computed(() => {
-  const levels = {
+  const states = {
     soon: t('LIVE_ASSIST.SOON'),
     late: t('LIVE_ASSIST.LATE'),
-    card: t('LIVE_ASSIST.CARD'),
   };
-  return [t('LIVE_ASSIST.TITLE'), levels[liveAssist.level]]
+  return [t('LIVE_ASSIST.TITLE'), states[urgent.value.state]]
     .filter(Boolean)
     .join(' · ');
 });
+
+// The popover opens with any click that reaches it.
+const openHelpIfNobodyWaits = event => {
+  const hasHelp = openConversationId.value || callView.value;
+  if (clocks.value.length || !hasHelp) return;
+  event.stopPropagation();
+  openSection();
+};
 </script>
 
 <template>
   <div
     v-if="isAvailable"
     class="flex w-full"
-    :class="isCollapsed ? 'justify-center' : 'px-2'"
+    :class="isCollapsed ? 'justify-center' : 'px-2 [&>span]:w-full'"
   >
-    <button
-      type="button"
-      data-test-id="live-assist-toggle"
-      class="relative flex items-center h-8 rounded-lg text-sm font-medium hover:bg-n-alpha-2"
-      :class="[
-        isCollapsed ? 'justify-center size-8' : 'gap-2 w-full ps-2 pe-1.5',
-        levelStyle ? levelStyle.text : 'text-n-slate-11',
-        { 'bg-n-alpha-2': isOpen },
-      ]"
-      :title="title"
-      :aria-label="title"
-      :aria-expanded="isOpen"
-      @click="toggle"
-    >
-      <Icon icon="i-lucide-list-checks" class="size-4 flex-shrink-0" />
-      <span v-if="!isCollapsed" class="truncate min-w-0">
-        {{ t('LIVE_ASSIST.TITLE') }}
-      </span>
-      <span
-        v-if="levelStyle"
-        data-test-id="live-assist-badge"
-        class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-xxs leading-none tabular-nums"
-        :class="[
-          levelStyle.badge,
-          isCollapsed
-            ? 'absolute -top-1 ltr:-right-1 rtl:-left-1'
-            : 'ms-auto flex-shrink-0',
-        ]"
-      >
-        {{ liveAssist.count || '' }}
-      </span>
-    </button>
+    <LiveAssistPopover align="start">
+      <template #default="{ isOpen }">
+        <button
+          type="button"
+          data-test-id="live-assist-toggle"
+          class="relative flex items-center h-8 rounded-lg text-sm font-medium hover:bg-n-alpha-2"
+          :class="[
+            isCollapsed ? 'justify-center size-8' : 'gap-2 w-full ps-2 pe-1.5',
+            CLOCK_LOOKS[urgent.state ?? 'running'].text,
+            { 'bg-n-alpha-2': isOpen },
+          ]"
+          :title="title"
+          :aria-label="title"
+          :aria-expanded="isOpen"
+          @click="openHelpIfNobodyWaits"
+        >
+          <Icon icon="i-lucide-list-checks" class="size-4 flex-shrink-0" />
+          <span v-if="!isCollapsed" class="truncate min-w-0">
+            {{ t('LIVE_ASSIST.TITLE') }}
+          </span>
+          <span
+            v-if="urgent.count"
+            data-test-id="live-assist-badge"
+            class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-xxs leading-none tabular-nums"
+            :class="[
+              BADGES[urgent.state],
+              isCollapsed
+                ? 'absolute -top-1 ltr:-right-1 rtl:-left-1'
+                : 'ms-auto flex-shrink-0',
+            ]"
+          >
+            {{ urgent.count }}
+          </span>
+        </button>
+      </template>
+      <template #content="{ hide }">
+        <LiveAssistWaiting @leave="hide" />
+      </template>
+    </LiveAssistPopover>
   </div>
   <template v-else />
 </template>

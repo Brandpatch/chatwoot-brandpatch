@@ -178,14 +178,17 @@ sola cuenta.
 
 ## Asistente en vivo (ver README.md)
 
-Panel lateral con un iframe a otro servicio, que ayuda al agente mientras atiende.
-Acá solo viven el iframe, los tokens y la copia del audio de la pierna del agente.
+Ayuda al agente mientras atiende, dentro de las pantallas de siempre, con lo que
+contesta otro servicio. Acá solo viven lo que se dibuja, los tokens y la copia del
+audio de la pierna del agente.
 
-- **Feature flags**: `live_assist_brandpatch` (panel y tokens) y
+- **Feature flags**: `live_assist_brandpatch` (lo que se ve y los tokens) y
   `live_assist_calls_brandpatch` (audio de llamadas con clientes), ambos
   `enabled: false` en `feature_flags_ext_1`.
 - **Este repositorio es público**: ninguna regla, oferta, texto para clientes ni
   dirección interna del asistente va acá.
+- **Al asistente se le habla solo por `api/liveAssist.js`**, con `fetch`: los
+  encabezados de axios llevan la sesión del agente y no pueden salir a otro host.
 - **No puede romper una llamada**: lo que se agregue en
   `VoiceController#add_live_assist_stream` tiene que calcularse antes de tocar la
   respuesta y quedar dentro de su `rescue`. La pierna del cliente nunca se escucha.

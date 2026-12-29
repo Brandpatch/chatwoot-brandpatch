@@ -1,5 +1,11 @@
 import { shallowMount } from '@vue/test-utils';
+import LiveAssistListClock from 'dashboard/components/liveAssist/LiveAssistListClock.vue';
 import ConversationCard from '../ConversationCard.vue';
+
+const state = vi.hoisted(() => ({ clock: null }));
+vi.mock('dashboard/composables/useLiveAssist', () => ({
+  useLiveAssist: () => ({ clockOf: () => state.clock }),
+}));
 
 const defaultChat = {
   id: 1,
@@ -44,6 +50,15 @@ describe('ConversationCard', () => {
     });
 
     expect(wrapper.findComponent({ name: 'CardLabels' }).exists()).toBe(true);
+  });
+
+  it('is as high while the customer waits', () => {
+    state.clock = { conversationId: 1 };
+    const wrapper = mountComponent();
+    state.clock = null;
+
+    expect(wrapper.findComponent({ name: 'CardLabels' }).exists()).toBe(false);
+    expect(wrapper.findComponent(LiveAssistListClock).exists()).toBe(true);
   });
 
   it('does not reserve the labels row when the contact is blocked', () => {

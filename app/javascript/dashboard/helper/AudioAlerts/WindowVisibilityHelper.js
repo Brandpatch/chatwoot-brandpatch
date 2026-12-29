@@ -13,10 +13,8 @@ export class WindowVisibilityHelper {
     });
   };
 
-  // A click inside an iframe blurs the window although the agent is still in
-  // it. The document keeps the focus then, and loses it in another window.
   isWindowVisible() {
-    return !document.hidden && (this.isVisible || document.hasFocus());
+    return !document.hidden && this.isVisible;
   }
 }
 

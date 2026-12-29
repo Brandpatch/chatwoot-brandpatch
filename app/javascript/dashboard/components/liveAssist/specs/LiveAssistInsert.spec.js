@@ -3,11 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { createStore } from 'vuex';
 import { useAlert } from 'dashboard/composables';
-import LiveAssistAPI from 'dashboard/api/liveAssist';
+import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import ReplyBox from 'dashboard/components/widgets/conversation/ReplyBox.vue';
-import LiveAssistContainer from '../LiveAssistContainer.vue';
-
-const ORIGIN = 'https://assist.example.test';
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ name: 'inbox_conversation', params: { accountId: '1' } }),
@@ -17,17 +14,16 @@ vi.mock('dashboard/composables', async importOriginal => ({
   ...(await importOriginal()),
   useAlert: vi.fn(),
 }));
-vi.mock('dashboard/api/liveAssist', () => ({ default: { get: vi.fn() } }));
 vi.mock('dashboard/api/channel/voice/twilioVoiceClient', () => ({
   default: {},
 }));
 
-// The panel knows the reply box only by two events and a saved draft, so this
-// checks them against the real box and its real editor.
+// The assistant knows the reply box only by two events and a saved draft, so
+// this checks them against the real box and its real editor.
 describe('inserting a text in the real reply box', () => {
   let screen;
   let replyBox;
-  let frameWindow;
+  let assist;
 
   const chat = {
     id: 42,
@@ -61,7 +57,6 @@ describe('inserting a text in the real reply box', () => {
         getCurrentAccountId: () => 1,
         getMessageSignature: () => signature,
         getUISettings: () => ({
-          is_live_assist_panel_open: false,
           channel_whatsapp_signature_enabled: !!signature,
         }),
         getLastEmailInSelectedChat: () => null,
@@ -85,7 +80,12 @@ describe('inserting a text in the real reply box', () => {
   } = {}) => {
     const store = buildStore({ channelType, signature });
     screen = mount(
-      { render: () => [h(ReplyBox), h(LiveAssistContainer)] },
+      {
+        setup: () => {
+          assist = useLiveAssist();
+          return () => h(ReplyBox);
+        },
+      },
       {
         attachTo: document.body,
         global: {
@@ -108,39 +108,22 @@ describe('inserting a text in the real reply box', () => {
     );
     replyBox = screen.findComponent(ReplyBox);
     await flushPromises();
-    frameWindow = screen.find('iframe').element.contentWindow;
-    vi.spyOn(frameWindow, 'postMessage').mockImplementation(() => {});
   };
 
-  const receive = async data => {
-    window.dispatchEvent(
-      new MessageEvent('message', { data, source: frameWindow, origin: ORIGIN })
-    );
-    await flushPromises();
-  };
-
-  // A press inside the panel takes the focus away from the editor first.
+  // The button that is pressed takes the focus away from the editor first.
   const insert = async text => {
+    vi.advanceTimersByTime(2000);
     const editor = document.querySelector('.ProseMirror');
     editor?.dispatchEvent(new FocusEvent('blur'));
-    await receive({ type: 'assist:ready' });
-    await receive({
-      type: 'assist:insert',
-      key: text,
-      conversationId: 42,
-      text,
-    });
-    return frameWindow.postMessage.mock.lastCall[0].ok;
+    const isInserted = assist.insert({ conversationId: 42 }, text);
+    await flushPromises();
+    return isInserted;
   };
 
-  beforeEach(() => {
-    LiveAssistAPI.get.mockResolvedValue({
-      data: { url: `${ORIGIN}/assist/`, token: 'a.b', expires_at: 1 },
-    });
-  });
-
+  beforeEach(() => vi.useFakeTimers({ toFake: ['performance'] }));
   afterEach(() => {
     screen.unmount();
+    vi.useRealTimers();
   });
 
   it.each(['Channel::WebWidget', 'Channel::Whatsapp', 'Channel::Api'])(
