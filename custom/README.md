@@ -60,6 +60,14 @@ instancias EC2, el despliegue, los avisos y el estado de los respaldos— ver
   - [Mapa de archivos (backend)](#mapa-de-archivos-backend-3)
   - [Mapa de archivos (frontend)](#mapa-de-archivos-frontend-4)
   - [Verificación rápida en dev](#verificación-rápida-en-dev)
+- [Asistente en vivo](#asistente-en-vivo)
+  - [Feature flags](#feature-flags)
+  - [Dirección y tokens](#dirección-y-tokens)
+  - [El audio de una llamada](#el-audio-de-una-llamada)
+  - [En la pantalla](#en-la-pantalla)
+  - [Mapa de archivos (backend)](#mapa-de-archivos-backend-4)
+  - [Mapa de archivos (frontend)](#mapa-de-archivos-frontend-5)
+  - [Verificación rápida en dev](#verificación-rápida-en-dev-1)
 
 ## Por qué existe esta carpeta
 
@@ -473,11 +481,16 @@ carga el esquema y después migra— pero no sirve como referencia; mirar la bas
 
 **A quién le queda la conversación.** La decide `Custom::Call#assign_conversation_to!`,
 en un solo lugar: si la llamada creó la conversación, se la lleva quien
-contesta; si ya existía, se respeta a su dueño, que venía trabajándola. La
-distinción se apoya en `conversation_created`, un flag que `InboundCallBuilder`
-estampa en `calls.meta`. Hacía falta porque el auto-assignment del inbox pone
-dueño al crearse la conversación, eligiéndolo con su propio round robin, que no
-sabe nada de llamadas y hasta elige a alguien que ya está en una.
+contesta; si ya existía, se respeta a su dueño **si es un agente humano** que
+venía trabajándola. Un AgentBot (o una conversación sin dueño) no cuenta como
+dueño que respetar: sigue el mismo ciclo de la llamada (timbre, escalamiento y
+claim) y queda con quien la atiende. Las dos distinciones se apoyan en
+`conversation_created` y `conversation_had_human_owner`, flags que
+`InboundCallBuilder` estampa en `calls.meta` al crear la llamada (antes de
+cualquier asignación del timbre). `conversation_created` hacía falta porque el
+auto-assignment del inbox pone dueño al crearse la conversación, eligiéndolo
+con su propio round robin, que no sabe nada de llamadas y hasta elige a alguien
+que ya está en una.
 
 **A quién le suena primero.** `CallRouter` acepta un `preferred_agent_id` para
 timbrarle primero al agente que ya venía atendiendo el hilo. No relaja la
@@ -745,6 +758,13 @@ una falla técnica. Tampoco autoriza una llamada.
   en Twilio, la identidad de la línea entrante, el contacto, sus preferencias,
   la conversación y cualquier contacto posterior. Si hay otro registro con el
   mismo número en la cuenta se omite la devolución.
+- Si Twilio todavía está cerrando la llamada o la consulta falla temporalmente,
+  se vuelve a consultar el estado cada 15 segundos, hasta cuatro consultas en
+  total dentro de los cinco minutos. Los trabajos duplicados comparten ese
+  límite. Una consulta interrumpida deja su turno disponible para otro
+  trabajador pasados 30 segundos si la cola vuelve a entregar el trabajo.
+  Solo se reserva el intento de llamada después de verificar el cierre.
+  Si ya se pidió marcar y se pierde la respuesta, no se vuelve a marcar.
 - En el modo con agente, el marcador reserva primero a una persona disponible. El agente recibe la
   conversación original y puede leer el resumen antes de hablar. Al unirse,
   se comprueban de nuevo las condiciones antes de marcar. La solicitud queda
@@ -761,7 +781,7 @@ de marcar, sin interrumpir las llamadas que ya están conectadas.
 
 ### Devolución automática con la asistente de voz
 
-En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada y haber recibido el aviso de que podría llamar la asistente o una persona. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
+En una línea habilitada, la asistente puede devolver una llamada sin reservar a un agente. El cliente debe haber pedido la devolución durante la llamada o haber autorizado expresamente la recuperación de llamadas futuras. En ambos casos debe recibir el aviso de voz correspondiente. Un traspaso a una persona conserva el flujo del equipo. La asistente solo puede retomar una explicación pública. No reutiliza la verificación de la cuenta ni las aprobaciones de la llamada original.
 
 1. Desplegar primero [el servidor de voz compatible](https://github.com/COMPINCHE-LLC/superagent-IA/pull/340). Comprobar que la línea usa Alejandro y que el informe firmado llega a Chatwoot. Después actualizar web y workers de Chatwoot. Mantener las opciones desactivadas durante el despliegue.
 2. Elegir una línea telefónica con un contacto real de prueba fuera del perfil de entrenamiento y de la cuenta compartida de pruebas. En web y Sidekiq, configurar `AI_VOICE_CALLBACK_INBOX_IDS` con el ID de ese buzón y `AI_DROP_RETURN_SCOPE` con el valor firmado que se describe abajo. Verificar ambos procesos antes de activar `ai_drop_return_brandpatch` y `ai_voice_callback_brandpatch`. Se requiere `auto_dialer_brandpatch` y habilitarlo afecta también al marcador de ventas. Una lista vacía impide la devolución con IA.
@@ -770,6 +790,60 @@ En una línea habilitada, la asistente puede devolver una llamada sin reservar a
 5. Repetir con buzón de voz, línea ocupada, negativa, nueva llamada entrante y pausa. La asistente solo habla si Twilio clasifica la respuesta como humana. Si falla la creación o se pierde su respuesta, nunca se intenta marcar otra vez. Una devolución no puede generar otra.
 
 La llamada original guarda `return_call_id` cuando se conoce la segunda llamada. La devolución guarda `ai_callback_source_id`. Si la asistente transfiere a una persona, la llamada pasa a la cola entrante y conserva ambos vínculos y el mensaje saliente. En el servidor de voz, los eventos `call started` y `call summary` incluyen `aiCallback: true`.
+
+#### Permiso registrado para llamadas futuras
+
+Cuando el cliente haya autorizado explícitamente una llamada automática si
+se interrumpe una explicación pública en llamadas futuras, un administrador
+puede revisar el audio y registrar ese permiso. La tecla 9 y la frase
+«si se corta, llámame» solo sirven para la llamada actual.
+
+El administrador envía JSON por
+`PUT /custom/api/v1/accounts/{account_id}/calls/{call_id}/ai_callback_consent`.
+El ID corresponde a la llamada entrante grabada donde se escucha el permiso.
+Se requieren los siguientes tres campos.
+
+| Campo | Valor |
+| --- | --- |
+| `scope` | `one_ai_return_per_interrupted_public_answer` |
+| `recording_second` | Segundo entero dentro de la grabación de la asistente donde se oye la autorización |
+| `expires_at` | Fecha límite acordada en segundos Unix, con un máximo de 30 días desde el fin de la llamada grabada |
+
+La respuesta satisfactoria es HTTP 204. Solo aplica a llamadas posteriores
+del mismo contacto, cuenta, buzón y números de origen y destino. Se guarda
+el administrador, el instante del permiso y la referencia al audio.
+Registrar el permiso no marca el número ni modifica la configuración de la
+línea. Tanto la grabación como la nueva llamada deben estar dentro del
+ámbito activo de la prueba o del despliegue. Registrar permisos solo después
+de actualizar todos los procesos web y Sidekiq.
+
+En una nueva llamada, `callback_opt_in` identifica el permiso mediante una
+firma ligada a los números y al SID. El servidor debe haber reproducido
+el aviso y detectado una interrupción técnica de una respuesta apta.
+En ese caso devuelve `devolucionPrevia` en el informe firmado, separado de
+`devolucion`, `devolucionIA` y `revisionInterrupcion`. Colgar normalmente no
+activa esta vía. La caída de audio tampoco garantiza que haya terminado la
+llamada. Se comprueba el cierre con Twilio y se excluyen los casos ya
+atendidos. Si la conexión falló y el sistema pasó automáticamente a la cola,
+se exige además la comprobación independiente de que nadie contestó y de
+que la persona no pidió el traspaso.
+
+El cliente puede revocar el permiso por voz. El informe firmado incluye
+`revocarDevolucion` y el rechazo queda registrado al recibir el informe,
+incluso si todavía no se ha procesado la transcripción. Una corrección
+firmada puede cancelar solicitudes pendientes del mismo contacto en otros
+buzones de la cuenta y corregir las instrucciones de devolución ya publicadas.
+En el canal normal, `motivo: no_llamar` bloquea también las devoluciones
+futuras. Si hay otro motivo de traspaso o se corta la llamada, el informe
+puede conservar ese motivo y enviar a la vez `revocarDevolucion: true` y
+`noLlamarPermanente: true` para registrar el mismo bloqueo. Si quien contesta
+indica que es un número equivocado, el informe de la devolución también
+revoca el permiso. El administrador puede usar `DELETE` en la misma ruta de
+la grabación original. Para renovar el permiso se requiere una nueva
+grabación posterior a la revocación. Se comprueban
+el permiso y el audio antes de marcar y al contestar, junto con los
+controles de pausa, cambio de número y contacto posterior. Si se revocó,
+caducó o se retiró la grabación, se detiene la recuperación.
 
 #### Prueba de una hora con un único contacto
 
@@ -1536,3 +1610,172 @@ El día actual debe terminar en la hora actual con el marcador vertical; un día
 pasado debe mostrar el rango completo y los huecos como `unknown`. Con el flag
 apagado el ítem no aparece y el endpoint responde `404`. Conviene repetir la
 prueba en una segunda cuenta para confirmar el aislamiento por cuenta.
+
+## Asistente en vivo
+
+Acompaña al agente mientras atiende un chat o una llamada, dentro de las
+pantallas de siempre: una fila sobre la caja de respuesta, una sección en la
+columna del contacto, un reloj en la lista de chats y el widget de la llamada.
+**El asistente es otro servicio, con su propio repositorio**: acá solo están lo
+que se dibuja, los tokens que dicen quién mira y la copia del audio de las
+llamadas. Este repositorio es público, así que ninguna regla, texto o dirección
+del asistente va acá: todo eso llega en sus respuestas.
+
+Nada de esto puede romper un chat o una llamada: si el asistente no responde, no
+aparece ni el botón, y si falla algo al preparar el audio la llamada recibe el
+TwiML de siempre.
+
+### Feature flags
+
+Los dos en `config/features.yml`, `column: feature_flags_ext_1`, `enabled: false`:
+
+| Flag | Qué enciende |
+|---|---|
+| `live_assist_brandpatch` | Todo lo que se ve y los tokens. También el audio de las prácticas de un inbox Training, donde el "cliente" es una IA |
+| `live_assist_calls_brandpatch` | El audio de las llamadas con clientes. Solo, sin el anterior, no hace nada |
+
+```ruby
+account = Account.find(ID)
+account.enable_features!('live_assist_brandpatch')
+account.enable_features!('live_assist_calls_brandpatch')
+account.disable_features!('live_assist_brandpatch', 'live_assist_calls_brandpatch')
+```
+
+**El flag lo enciende para toda la cuenta, no persona por persona.** Quién lo
+tiene lo decide el asistente, y en producción lo tiene cada agente desde el
+primer momento, con sus llamadas si también está el segundo flag. Un
+administrador puede apagar a una persona en "Equipo", al final de la sección. El
+dashboard lee los flags al cargar: después de cambiarlos hay que refrescar la
+página.
+
+### Dirección y tokens
+
+| Variable | Qué es |
+|---|---|
+| `LIVE_ASSIST_URL` | La dirección del asistente (`https://<host>/assist/`). El navegador le pregunta en `api/`, debajo de ella, así que el asistente tiene que permitir el origen de este Chatwoot (CORS). Opcional |
+| `VOICE_AI_STREAM_URL` | Sin la anterior, se usa el host de esta. Sin ninguna de las dos, todo queda apagado |
+| `VOICE_AI_SHARED_SECRET` | El secreto que ya se comparte con el servidor de voz. De acá sale la clave de los tokens |
+| `FRONTEND_URL` | La dirección de este Chatwoot, que también entra en la clave. El asistente tiene que tener la misma |
+
+`GET /custom/api/v1/accounts/:account_id/live_assist` devuelve
+`{ url, token, expires_at }` (`expires_at` en milisegundos) para el usuario de la
+sesión, y `404` con el flag apagado o sin dirección.
+
+Un token es `base64url(JSON) + '.' + base64url(HMAC-SHA256(clave, uso + '.' +
+base64url(JSON)))`, con `clave = HMAC-SHA256(VOICE_AI_SHARED_SECRET,
+'live-assist:v1:' + FRONTEND_URL)`, sin la barra final. El uso es `panel`
+(30 minutos) o `call` (5 minutos, solo se mira al empezar) y va firmado: un token
+de uno no sirve para el otro. La dirección está en la clave para que un Chatwoot
+de pruebas con el mismo secreto no pueda firmar por el de producción.
+`spec/custom/live_assist/token_spec.rb` tiene valores calculados fuera de Ruby;
+si se cambia el formato, hay que cambiarlo a la vez en el asistente.
+
+### El audio de una llamada
+
+1. El asistente dice si las llamadas de esa persona se pueden escuchar, haya o no
+   una conversación abierta. Solo entonces `twilioVoiceClient.js` agrega
+   `live_assist: '1'` al conectar.
+2. `VoiceController#conference_twiml` agrega, antes del `<Dial>` y **solo en la
+   pierna del agente**, `<Start><Stream track="both_tracks">` con el token. La
+   pista `inbound` es el agente y la `outbound` lo que el agente oye.
+3. La pierna del cliente nunca lleva el stream, aunque mande el parámetro.
+
+Cualquier error queda en el log como `LIVE_ASSIST_STREAM_FAILED`. Twilio acepta
+menos de 500 caracteres por parámetro, contando el nombre: por eso el nombre del
+agente va recortado a 80 bytes.
+
+### En la pantalla
+
+- **`LiveAssistSession.vue` es lo único que pregunta.** Se monta una vez en
+  `Dashboard.vue`, no dibuja nada y deja lo que sabe en el store. Los componentes
+  usan solo `useLiveAssist`.
+- **Las credenciales del agente no salen de Chatwoot.** El token se le pide a
+  Rails con axios; al asistente se le habla con `fetch` y solo con ese token,
+  porque los encabezados de axios llevan la sesión.
+- Pregunta como mucho una vez cada 2 segundos por pestaña, y cada 5 cuando nadie
+  mira. Al cambiar de conversación pregunta enseguida, pero adelantando el turno
+  siguiente, no agregando uno.
+- **Si el asistente no responde, no hay nada suyo en la pantalla y no es un
+  error.** Si deja de responder, a los 12 segundos se avisa y el reloj sigue; a
+  los 2 minutos lo que se sabía es viejo y desaparece. Pregunta cada vez menos,
+  hasta una vez cada 30 segundos.
+- El token se renueva 2 minutos antes de vencer y se pide como mucho una vez cada
+  30 segundos. Si lo rechazan siempre (dos secretos distintos), la espera se
+  duplica hasta 8 minutos. Un `404` no se repite: es que no hay asistente.
+  Al volver la conexión pregunta enseguida. Quién es el agente no se olvida: una
+  llamada que empieza en ese momento se escucha igual.
+- Una marca se ve al instante y después la corrige la respuesta. Una respuesta que
+  salió antes de la marca, o que es de otra conversación, se descarta.
+- El pulso sale de un worker, porque el navegador frena los relojes de una pestaña
+  que nadie mira. El sonido suena en una sola pestaña, haya leído o no la
+  bienvenida, y cada agente lo puede apagar en la sección.
+- **En la sección solo se ve lo de ahora**: el reloj y el paso. El resto (los demás
+  pasos, qué no decir, lo que no puede faltar) es una línea por tema que se abre, y
+  queda como la dejó cada agente (`is_live_assist_<nombre>_open` en sus
+  preferencias). Los datos del contacto tienen que seguir a la vista arriba.
+- El número del menú son clientes que esperan demasiado o a los que se les acaba el
+  tiempo, y nada más. En una ventana de menos de 768 px no están ni el menú ni la
+  lista: ahí lo dice la fila, con la misma lista de quién espera.
+- El reloj de la lista va al lado de la hora, no en la fila de etiquetas, para que
+  ninguna tarjeta cambie de alto.
+- `is_live_assist_panel_open` es del panel anterior, que cerraba la columna del
+  contacto. A quien lo tenía abierto se le abre la columna una sola vez.
+- "Usar" escribe en la caja de respuesta solo si esa conversación sigue abierta,
+  se puede responder, hay un editor y no está en nota privada.
+  `LiveAssistInsert.spec.js` lo prueba con la caja real. El botón no puede
+  retener el foco de la caja (`mousedown.prevent`): el borrador se guarda al
+  perderlo, y de ahí se sabe si falta un espacio.
+- **En una llamada el paso sale en un solo lugar**: en la fila si está abierta la
+  conversación de la llamada, y en el widget si el agente está en otra parte.
+  Mientras la llamada pide algo, la fila de otro chat se calla.
+- El botón del menú está en todas las pantallas: dice quién espera y lleva a la
+  sección, también si el agente la plegó o cerró la columna.
+
+### Mapa de archivos (backend)
+
+| Archivo | Qué hace |
+|---|---|
+| `config/features.yml` | Los dos flags |
+| `config/routes.rb` | `resource :live_assist, only: [:show]` en `namespace :custom` |
+| `custom/app/controllers/custom/api/v1/accounts/live_assist_controller.rb` | Dirección y token del asistente |
+| `custom/app/services/custom/live_assist/address.rb` | Dirección de la página y del stream |
+| `custom/app/services/custom/live_assist/token.rb` | Firma de los tokens |
+| `custom/app/services/custom/live_assist/call_stream.rb` | Quién se puede escuchar, y el token de una llamada |
+| `custom/app/controllers/custom/twilio/voice_controller.rb` | `add_live_assist_stream`, dentro de `conference_twiml` |
+
+### Mapa de archivos (frontend)
+
+| Archivo | Qué hace |
+|---|---|
+| `app/javascript/dashboard/featureFlags.js` | Constantes `LIVE_ASSIST_BRANDPATCH` y `LIVE_ASSIST_CALLS_BRANDPATCH` |
+| `app/javascript/dashboard/api/liveAssist.js` | El token de Rails y las preguntas al asistente |
+| `app/javascript/dashboard/helper/liveAssist.js` | Qué se muestra y cuándo avisa: funciones puras |
+| `app/javascript/dashboard/helper/liveAssistSound.js` | El sonido, una vez entre todas las pestañas |
+| `app/javascript/dashboard/stores/liveAssist.js` | Lo que se sabe: quién mira, el chat, la llamada y los relojes |
+| `app/javascript/dashboard/composables/useLiveAssist.js` | Lo único que usan los componentes |
+| `app/javascript/dashboard/components/liveAssist/LiveAssistSession.vue` | Pregunta, avisa y dice si las llamadas se escuchan |
+| `app/javascript/dashboard/components/liveAssist/` | El resto es lo que se ve: la fila, la sección, el reloj de la lista, el botón y los diálogos |
+| `app/javascript/dashboard/composables/useUISettings.js` | La sección, primera en el orden de la columna |
+| `app/javascript/dashboard/constants/localStorage.js` | El sonido y la bienvenida, por navegador |
+| `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta la sesión |
+| `app/javascript/dashboard/components/widgets/conversation/MessagesView.vue` | Monta la fila sobre la caja de respuesta |
+| `app/javascript/dashboard/routes/dashboard/conversation/ContactPanel.vue` | Monta la sección en la columna del contacto |
+| `app/javascript/dashboard/components/widgets/conversation/ConversationCard.vue` y `app/javascript/dashboard/components-next/Conversation/ConversationCard/ConversationCardExpanded.vue` | El reloj en la lista, angosta y ancha |
+| `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Monta el botón del menú |
+| `app/javascript/dashboard/components-next/call/FloatingCallWidget.vue` | Qué decir en la llamada desde otra pantalla. Si crece, sube, y no pierde el lugar que eligió el agente |
+| `app/javascript/dashboard/components/widgets/conversation/ConversationSidebar.vue` | En pantallas chicas, un clic en un diálogo no cierra la columna |
+| `app/javascript/dashboard/api/channel/voice/twilioVoiceClient.js` | `live_assist` en los parámetros de la llamada |
+| `app/javascript/dashboard/i18n/locale/{en,es}/general.json` | Textos `LIVE_ASSIST.*` |
+
+### Verificación rápida en dev
+
+```ruby
+puts Custom::LiveAssist::Address.panel_url.inspect   # nil = no hay asistente configurado
+puts Custom::LiveAssist::Address.stream_url.inspect
+```
+
+Con el flag apagado no hay nada en la pantalla, no se pide nada a `/live_assist` y
+el endpoint responde `404`. Con el flag encendido, todo aparece en cuanto el
+asistente responde. Para el audio, probar primero en un inbox Training, que no necesita el
+segundo flag, y mirar en el Inspector de Twilio que el TwiML de la pierna del
+agente trae `<Start>` y la del cliente no.

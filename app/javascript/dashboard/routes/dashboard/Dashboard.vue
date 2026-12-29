@@ -23,6 +23,8 @@ const FloatingCallWidget = defineAsyncComponent(
 
 import CopilotLauncher from 'dashboard/components-next/copilot/CopilotLauncher.vue';
 import CopilotContainer from 'dashboard/components/copilot/CopilotContainer.vue';
+// [brandpatch] Live assistant
+import LiveAssistSession from 'dashboard/components/liveAssist/LiveAssistSession.vue';
 
 import MobileSidebarLauncher from 'dashboard/components-next/sidebar/MobileSidebarLauncher.vue';
 import { useCallsStore } from 'dashboard/stores/calls';
@@ -36,6 +38,7 @@ export default {
     UpgradePage,
     CopilotLauncher,
     CopilotContainer,
+    LiveAssistSession,
     FloatingCallWidget,
     MobileSidebarLauncher,
   },
@@ -160,6 +163,7 @@ export default {
           @toggle="toggleMobileSidebar"
         />
         <CopilotContainer />
+        <LiveAssistSession />
         <FloatingCallWidget v-if="hasActiveCall || hasIncomingCall" />
       </template>
       <CommandBar :is-paywalled="isAccountPaywalled" />

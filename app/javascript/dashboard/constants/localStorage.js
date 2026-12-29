@@ -10,4 +10,7 @@ export const LOCAL_STORAGE_KEYS = {
   SIDEBAR_MINIMIZED_SECTIONS: 'sidebarMinimizedSections',
   VOICE_WIDGET_POSITION: 'voiceWidgetPosition',
   VOICE_WIDGET_MINIMIZED: 'voiceWidgetMinimized',
+  // [brandpatch] Live assistant
+  LIVE_ASSIST_MUTED: 'liveAssistMuted',
+  LIVE_ASSIST_WELCOMED: 'liveAssistWelcomed',
 };

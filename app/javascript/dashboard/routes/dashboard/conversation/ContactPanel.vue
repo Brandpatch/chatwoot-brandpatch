@@ -20,6 +20,8 @@ import CustomAttributes from './customAttributes/CustomAttributes.vue';
 import SharedFiles from './SharedFiles.vue';
 import Draggable from 'vuedraggable';
 import MacrosList from './Macros/List.vue';
+// [brandpatch] Live assistant
+import LiveAssistSection from 'dashboard/components/liveAssist/LiveAssistSection.vue';
 import ShopifyOrdersList from 'dashboard/components/widgets/conversation/ShopifyOrdersList.vue';
 import SidebarActionsHeader from 'dashboard/components-next/SidebarActionsHeader.vue';
 import LinearIssuesList from 'dashboard/components/widgets/conversation/linear/IssuesList.vue';
@@ -309,6 +311,10 @@ onMounted(() => {
             >
               <SharedFiles />
             </AccordionItem>
+          </div>
+          <div v-else-if="element.name === 'live_assist'" class="empty:hidden">
+            <!-- [brandpatch] Live assistant -->
+            <LiveAssistSection />
           </div>
         </template>
       </Draggable>

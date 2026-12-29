@@ -34,11 +34,7 @@ class SuperAdmin::InstanceStatusesController < SuperAdmin::ApplicationController
   end
 
   def postgres_status
-    @metrics['Postgres alive'] = if ActiveRecord::Base.connection.active?
-                                   'true'
-                                 else
-                                   'false'
-                                 end
+    @metrics['Postgres alive'] = DatabaseHealth.available?.to_s
   end
 
   def redis_metrics

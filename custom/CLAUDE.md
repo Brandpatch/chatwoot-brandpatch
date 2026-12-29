@@ -175,3 +175,23 @@ sola cuenta.
   vida; el SID real del cliente está en `meta['dialer']['customer_call_sid']`
   (usar `Custom::Call#provider_leg_sid` para hablarle a Twilio). Ver la sección
   del README.
+
+## Asistente en vivo (ver README.md)
+
+Ayuda al agente mientras atiende, dentro de las pantallas de siempre, con lo que
+contesta otro servicio. Acá solo viven lo que se dibuja, los tokens y la copia del
+audio de la pierna del agente.
+
+- **Feature flags**: `live_assist_brandpatch` (lo que se ve y los tokens) y
+  `live_assist_calls_brandpatch` (audio de llamadas con clientes), ambos
+  `enabled: false` en `feature_flags_ext_1`.
+- **Este repositorio es público**: ninguna regla, oferta, texto para clientes ni
+  dirección interna del asistente va acá.
+- **Al asistente se le habla solo por `api/liveAssist.js`**, con `fetch`: los
+  encabezados de axios llevan la sesión del agente y no pueden salir a otro host.
+- **No puede romper una llamada**: lo que se agregue en
+  `VoiceController#add_live_assist_stream` tiene que calcularse antes de tocar la
+  respuesta y quedar dentro de su `rescue`. La pierna del cliente nunca se escucha.
+- **El formato de los tokens es un contrato** con el asistente: cambiar
+  `Custom::LiveAssist::Token` obliga a cambiarlo en los dos lados a la vez.
+  `FRONTEND_URL` es parte de la clave: si cambia, también hay que cambiarla allá.

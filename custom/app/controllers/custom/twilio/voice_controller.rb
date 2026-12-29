@@ -255,7 +255,12 @@ module Custom
       def joining_a_dead_call?(call)
         # If the agent left while a callback was dialing, its customer
         # must never join an empty conference, even on a late TwiML request.
-        return call.terminal? if Custom::Voice::AiDropReturn.callback?(call)
+        if Custom::Voice::AiDropReturn.callback?(call)
+          return true if call.terminal?
+          return false if agent_leg?(twilio_from)
+
+          return !Custom::Voice::AiDropReturn.pickup_allowed?(call, params)
+        end
         return false unless agent_leg?(twilio_from)
         return false unless call.outgoing?
 
@@ -331,13 +336,20 @@ module Custom
             attributes[:return_binding] = binding
             trial = Custom::Voice::AiDropReturn.trial_start
             attributes[:return_trial] = trial if trial
-            attributes[:return_voice_selected] = true if Custom::Voice::AiDropReturn.voice_selected?(call)
+            if Custom::Voice::AiDropReturn.voice_selected?(call)
+              attributes[:return_voice_selected] = true
+              consent_id = Custom::Voice::AiCallbackConsent.new(call).active_id
+              attributes[:return_consent_id] = consent_id if consent_id
+            end
           end
           call.merge_ai!(attributes)
           call.broadcast_voice_call_event(:ai_status, ai_status: call.ai_status, ai_resultado: call.ai_resultado, kind: call.display_kind)
         end
 
-        stream_twiml(from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}"))
+        stream = { from: params[:From], to: params[:To], token: stream_signature("voice-stream:#{call.provider_call_id}") }
+        opt_in = Custom::Voice::AiCallbackConsent.new(call).stream_token(params[:From], params[:To])
+        stream[:callback_opt_in] = opt_in if opt_in
+        stream_twiml(**stream)
       end
 
       def stream_twiml(**parameters)
@@ -494,6 +506,7 @@ module Custom
         conference_sid = ensure_conference_sid!(call)
 
         ::Twilio::TwiML::VoiceResponse.new.tap do |response|
+          add_live_assist_stream(response, call)
           response.dial do |dial|
             dial.conference(
               conference_sid,
@@ -510,6 +523,23 @@ module Custom
             )
           end
         end.to_s
+      end
+
+      # A copy of the agent's leg for the live assistant, only when the agent's
+      # browser asked for it. The call never depends on it: everything that can
+      # fail is worked out before the response is touched, and an error leaves
+      # the same TwiML as always.
+      def add_live_assist_stream(response, call)
+        return unless params[:live_assist] == '1' && agent_leg?(twilio_from)
+
+        stream = Custom::LiveAssist::CallStream.new(call: call, identity: participant_label_for(twilio_from), leg_sid: params[:CallSid]).attributes
+        return unless stream
+
+        response.start do |start|
+          start.stream(url: stream[:url], track: 'both_tracks') { |noun| noun.parameter(name: 'token', value: stream[:token]) }
+        end
+      rescue StandardError => e
+        Rails.logger.error("LIVE_ASSIST_STREAM_FAILED call=#{call.id} error=#{e.class.name}")
       end
 
       def ensure_conference_sid!(call)

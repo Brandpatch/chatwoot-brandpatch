@@ -1,5 +1,13 @@
 import { shallowMount } from '@vue/test-utils';
+import LiveAssistListClock from 'dashboard/components/liveAssist/LiveAssistListClock.vue';
 import ConversationCard from '../ConversationCard.vue';
+
+// The list of conversations goes on without the live assistant.
+vi.mock('dashboard/composables/useLiveAssist', () => ({
+  useLiveAssist: () => {
+    throw new Error('Live assistant');
+  },
+}));
 
 const defaultChat = {
   id: 1,
@@ -44,6 +52,14 @@ describe('ConversationCard', () => {
     });
 
     expect(wrapper.findComponent({ name: 'CardLabels' }).exists()).toBe(true);
+  });
+
+  it('leaves the clock of the live assistant to its own component', () => {
+    const wrapper = mountComponent();
+
+    expect(wrapper.text()).toContain('Jane Doe');
+    expect(wrapper.findComponent(LiveAssistListClock).exists()).toBe(true);
+    expect(wrapper.findComponent({ name: 'CardLabels' }).exists()).toBe(false);
   });
 
   it('does not reserve the labels row when the contact is blocked', () => {

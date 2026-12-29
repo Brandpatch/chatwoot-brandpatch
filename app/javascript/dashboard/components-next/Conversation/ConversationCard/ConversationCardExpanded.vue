@@ -12,6 +12,8 @@ import SLACardLabel from 'dashboard/components-next/Conversation/Sla/SLACardLabe
 import CardStatusIcon from './CardStatusIcon.vue';
 import Checkbox from 'dashboard/components-next/checkbox/Checkbox.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
+// [brandpatch] Live assistant
+import LiveAssistListClock from 'dashboard/components/liveAssist/LiveAssistListClock.vue';
 
 const props = defineProps({
   chat: { type: Object, required: true },
@@ -176,6 +178,9 @@ const selectedModel = computed({
           class="my-0 [&>div]:justify-end justify-end"
         />
       </div>
+
+      <!-- [brandpatch] Live assistant -->
+      <LiveAssistListClock :conversation-id="chat.id" />
 
       <div v-if="hasSlaPolicyId" class="flex-shrink-0">
         <SLACardLabel ref="slaCardLabel" :chat="chat" />

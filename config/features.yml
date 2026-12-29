@@ -313,3 +313,14 @@
   display_name: Agent Availability Timeline (Brandpatch)
   enabled: false
   column: feature_flags_ext_1
+# [brandpatch] Live assistant: what it shows in the conversations and its tokens.
+- name: live_assist_brandpatch
+  display_name: Live Assistant (Brandpatch)
+  enabled: false
+  column: feature_flags_ext_1
+# [brandpatch] Lets the live assistant hear calls with customers. Practice calls
+# of a Training inbox only need the flag above: the other side is an AI.
+- name: live_assist_calls_brandpatch
+  display_name: Live Assistant on Calls (Brandpatch)
+  enabled: false
+  column: feature_flags_ext_1

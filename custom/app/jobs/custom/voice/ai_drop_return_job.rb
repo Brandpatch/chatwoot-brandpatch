@@ -19,6 +19,11 @@ class Custom::Voice::AiDropReturnJob < ApplicationJob
     Custom::Voice::AiHandoffFollowUp.new(source).perform if Custom::Voice::AiHandoffFollowUp.applies?(source)
     # The review cannot enable a callback. Only an independently recorded,
     # signed request may enter the existing callback policy.
-    Custom::Voice::AiDropReturn.new(source).perform if %w[requested ai_requested].include?(source.meta.dig('ai', 'return_review'))
+    return unless %w[requested ai_requested].include?(source.meta.dig('ai', 'return_review'))
+
+    result = Custom::Voice::AiDropReturn.new(source).perform
+    return unless result == :retry_status
+
+    self.class.set(wait: Custom::Voice::AiDropReturn::STATUS_RETRY_SECONDS.seconds).perform_later(source.id)
   end
 end

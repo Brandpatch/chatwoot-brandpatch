@@ -22,6 +22,8 @@ import ChannelIcon from 'next/icon/ChannelIcon.vue';
 import SidebarAccountSwitcher from './SidebarAccountSwitcher.vue';
 // [brandpatch] Online agents panel (COM-1757)
 import SidebarOnlineAgents from './SidebarOnlineAgents.vue';
+// [brandpatch] Live assistant
+import LiveAssistButton from 'dashboard/components/liveAssist/LiveAssistButton.vue';
 import Logo from 'next/icon/Logo.vue';
 import ComposeConversation from 'dashboard/components-next/NewConversation/ComposeConversation.vue';
 import {
@@ -1107,6 +1109,8 @@ const menuItems = computed(() => {
           isEffectivelyCollapsed
         "
       />
+      <!-- [brandpatch] Live assistant -->
+      <LiveAssistButton :is-collapsed="isEffectivelyCollapsed" />
       <!-- [brandpatch] Online agents panel (COM-1757) -->
       <SidebarOnlineAgents :is-collapsed="isEffectivelyCollapsed" />
       <div

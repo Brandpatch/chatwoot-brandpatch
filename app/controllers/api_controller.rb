@@ -19,8 +19,6 @@ class ApiController < ApplicationController
   end
 
   def postgres_status
-    ActiveRecord::Base.connection.active? ? 'ok' : 'failing'
-  rescue ActiveRecord::ConnectionNotEstablished
-    'failing'
+    DatabaseHealth.available? ? 'ok' : 'failing'
   end
 end

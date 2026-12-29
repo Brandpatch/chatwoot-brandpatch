@@ -13,13 +13,20 @@ on:
       - 'spec/services/twilio/**'
       - 'config/schedule.yml'
       - 'custom/app/controllers/custom/twilio/voice_controller.rb'
+      - 'custom/app/controllers/custom/voice_ai/reports_controller.rb'
+      - 'custom/app/controllers/custom/api/v1/accounts/ai_callback_consents_controller.rb'
       - 'custom/app/models/custom/call*.rb'
       - 'spec/custom/requests/twilio_voice_*'
+      - 'script/test_ai_drop_return.rb'
       - 'spec/custom/voice/conference_service_spec.rb'
       - 'db/migrate/*call*'
       - 'app/services/auto_assignment/**'
       - 'app/models/concerns/auto_assignment_handler.rb'
       - 'spec/custom/requests/training_pauses_spec.rb'
+      - 'custom/app/services/custom/live_assist/**'
+      - 'custom/app/controllers/custom/api/v1/accounts/live_assist_controller.rb'
+      - 'spec/custom/live_assist/**'
+      - 'spec/custom/requests/live_assist_spec.rb'
 permissions:
   contents: read
 jobs:
@@ -52,13 +59,18 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           bundler-cache: true
+      - name: Check callback eligibility and duplicate jobs offline
+        run: bundle exec ruby script/test_ai_drop_return.rb
       # The committed schema predates the ring attempts and agent assignment migrations.
       - name: Prepare isolated test database
         run: bundle exec rails db:create db:schema:load db:migrate
       - name: Check terminal conference reconciliation
-        run: bundle exec rspec spec/custom/voice/conference_service_spec.rb spec/custom/voice/agent_join_check_spec.rb --format documentation
+        run: bundle exec rspec spec/custom/voice/conference_service_spec.rb spec/custom/voice/agent_join_check_spec.rb spec/custom/voice/call_assignment_spec.rb --format documentation
       - name: Exercise handoff, agent leg and callback requests
         run: bundle exec rspec spec/custom/requests/twilio_voice_*_spec.rb --format documentation
+      # Its TwiML is covered by twilio_voice_live_assist_spec.rb, in the step above.
+      - name: Check the live assistant's tokens and endpoint
+        run: bundle exec rspec spec/custom/live_assist spec/custom/requests/live_assist_spec.rb --format documentation
       - name: Keep agents paused for training out of calls and chats
         run: >-
           bundle exec rspec spec/custom/requests/training_pauses_spec.rb spec/custom/requests/dialer_calls_spec.rb

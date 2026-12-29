@@ -1,6 +1,7 @@
 import { computed, h, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount } from '@vue/test-utils';
+import LiveAssistSession from 'dashboard/components/liveAssist/LiveAssistSession.vue';
 import Dashboard from '../Dashboard.vue';
 
 vi.mock('dashboard/composables/useUISettings', async () => {
@@ -100,6 +101,7 @@ describe('Dashboard', () => {
           MobileSidebarLauncher: true,
           CopilotLauncher: true,
           CopilotContainer: true,
+          LiveAssistSession: true,
           FloatingCallWidget: true,
           AddAccountModal: true,
           WootKeyShortcutModal: true,
@@ -131,6 +133,12 @@ describe('Dashboard', () => {
 
       expect(wrapper.find('.command-bar').exists()).toBe(true);
       expect(commandBar.mounts).toBe(1);
+    });
+
+    it('keeps the live assistant up to date on every screen', async () => {
+      await mountDashboard();
+
+      expect(wrapper.findComponent(LiveAssistSession).exists()).toBe(true);
     });
 
     it('marks the command bar as not paywalled', async () => {

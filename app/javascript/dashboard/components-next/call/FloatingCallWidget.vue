@@ -10,7 +10,7 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
-import { useDraggable } from '@vueuse/core';
+import { useDraggable, useResizeObserver } from '@vueuse/core';
 import { useCallSession } from 'dashboard/composables/useCallSession';
 import { setWhatsappCallMuted } from 'dashboard/composables/useWhatsappCallSession';
 import TwilioVoiceClient from 'dashboard/api/channel/voice/twilioVoiceClient';
@@ -22,6 +22,8 @@ import { syncIncomingCallNotifications } from 'dashboard/helper/callDesktopNotif
 import { useAlert } from 'dashboard/composables';
 import { isLocalCall } from 'dashboard/helper/voice';
 import CallCard from 'dashboard/components-next/call/CallCard.vue';
+// [brandpatch] Live assistant
+import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
 import MinimizedCallBubble from 'dashboard/components-next/call/MinimizedCallBubble.vue';
 import NextButton from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
@@ -146,6 +148,13 @@ const reclamp = async () => {
   position.value = clamped;
   persistPosition(clamped);
 };
+
+// [brandpatch] What the live assistant says changes the height of the widget. The
+// place that the agent chose is kept, for when it is short again.
+useResizeObserver(widgetRef, () => {
+  if (!storedPosition.value || isDragging.value) return;
+  position.value = clampToViewport(storedPosition.value);
+});
 
 onMounted(() => window.addEventListener('resize', reclamp));
 onBeforeUnmount(() => window.removeEventListener('resize', reclamp));
@@ -541,6 +550,12 @@ onBeforeUnmount(() => {
         @reject="rejectIncomingCall(call)"
         @go-to-conversation="goToConversation(call)"
       />
+
+      <!-- [brandpatch] Live assistant, on the side where it does not move the
+           button to hang up, unless the widget is at the edge of the window -->
+      <div class="empty:hidden" :class="{ 'order-last': hasCustomPosition }">
+        <LiveAssistNow in-widget />
+      </div>
 
       <!-- Main Call Widget -->
       <CallCard
