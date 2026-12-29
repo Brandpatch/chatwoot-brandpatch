@@ -1,0 +1,58 @@
+name: Chatwoot database health
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/database-health.yml'
+      - 'app/services/database_health.rb'
+      - 'app/controllers/api_controller.rb'
+      - 'app/controllers/super_admin/instance_statuses_controller.rb'
+      - 'spec/services/database_health_spec.rb'
+      - 'spec/controllers/api_controller_spec.rb'
+      - 'spec/controllers/super_admin/instance_statuses_controller_spec.rb'
+permissions:
+  contents: read
+jobs:
+  database-health:
+    # Ruby 3.4.4 from .ruby-version has no prebuilt package on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RAILS_ENV: test
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_USERNAME: postgres
+      REDIS_URL: redis://127.0.0.1:6379
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      # The committed schema predates the ring attempts and agent assignment migrations.
+      - name: Prepare isolated test database
+        run: bundle exec rails db:create db:schema:load db:migrate
+      - name: Verify database readiness on cold and unavailable connections
+        run: bundle exec rspec spec/services/database_health_spec.rb spec/controllers/api_controller_spec.rb
+      # The authenticated status page renders the Super Admin Vite bundle.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the Super Admin status page
+        run: bundle exec rspec spec/controllers/super_admin/instance_statuses_controller_spec.rb
