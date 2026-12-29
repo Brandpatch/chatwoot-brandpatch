@@ -186,6 +186,30 @@ describe('LiveAssistSession', () => {
     expect(TwilioVoiceClient.liveAssist).toBe(false);
   });
 
+  it('lets calls be heard as soon as the token comes, unless it ended', async () => {
+    const comes = [];
+    LiveAssistAPI.connect.mockImplementation(async () => {
+      await new Promise(resolve => {
+        comes.push(resolve);
+      });
+      LiveAssistAPI.hasToken = true;
+      LiveAssistAPI.expiresAt = Date.now() + HALF_HOUR;
+    });
+    await mountSession();
+    comes[0]();
+    await flushPromises();
+    expect(TwilioVoiceClient.liveAssist).toBe(true);
+
+    wrapper.unmount();
+    LiveAssistAPI.hasToken = false;
+    LiveAssistAPI.state.mockClear();
+    await mountSession();
+    wrapper.unmount();
+    comes[1]();
+    await flushPromises();
+    expect(LiveAssistAPI.state).not.toHaveBeenCalled();
+  });
+
   it('asks about the call of this agent wherever it is taken', async () => {
     state.route.name = 'contacts_dashboard_index';
     await mountSession();
@@ -303,6 +327,33 @@ describe('LiveAssistSession', () => {
       expect(LiveAssistAPI.connect).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it('is asked for again when there was one until now', async () => {
+      await mountSession();
+      LiveAssistAPI.connect.mockRejectedValueOnce({
+        response: { status: 404 },
+      });
+      await pass(HALF_HOUR);
+      expect(LiveAssistAPI.connect).toHaveBeenCalledTimes(3);
+      expect(TwilioVoiceClient.liveAssist).toBe(true);
+      expect(store.chat).toEqual(viewOf(42));
+    });
+  });
+
+  it.each([
+    ['no clocks', { timers: null }],
+    ['a clock that is none', { timers: [null] }],
+    ['nobody', { me: undefined }],
+  ])('does not show half an answer: %s', async (_name, missing) => {
+    const whole = answer;
+    answer = question => ({ ...whole(question), ...missing });
+    await mountSession();
+    await pass(SECOND);
+    expect(store.isReady).toBe(false);
+
+    answer = whole;
+    await pass(5 * SECOND);
+    expect(store.isReady).toBe(true);
   });
 
   describe('when the service does not answer', () => {

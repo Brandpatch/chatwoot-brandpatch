@@ -15,7 +15,6 @@ import VoiceCallStatus from './VoiceCallStatus.vue';
 import Checkbox from 'dashboard/components-next/checkbox/Checkbox.vue';
 // [brandpatch] Live assistant
 import LiveAssistListClock from 'dashboard/components/liveAssist/LiveAssistListClock.vue';
-import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 
 const props = defineProps({
   chat: { type: Object, required: true },
@@ -69,10 +68,6 @@ const isAgentBotAssignee = computed(
 const hasSlaPolicyId = computed(
   () => props.chat?.applied_sla?.id && !props.currentContact?.blocked
 );
-
-// [brandpatch] Live assistant
-const { clockOf } = useLiveAssist();
-const hasClock = computed(() => !!clockOf(props.chat.id));
 
 const showLabelsSection = computed(() => {
   return props.chat.labels?.length > 0 || hasSlaPolicyId.value;
@@ -189,12 +184,10 @@ watch(
           />
         </div>
       </div>
+      <!-- [brandpatch] With room for the clock of the live assistant, which only its own component reads -->
       <h4
-        class="conversation--user text-sm my-0 mx-2 capitalize pt-0.5 text-ellipsis overflow-hidden whitespace-nowrap flex-1 min-w-0 ltr:pr-16 rtl:pl-16 text-n-slate-12"
-        :class="[
-          hasUnread ? 'font-semibold' : 'font-medium',
-          { 'ltr:!pr-28 rtl:!pl-28': hasClock }, // [brandpatch]
-        ]"
+        class="conversation--user text-sm my-0 mx-2 capitalize pt-0.5 text-ellipsis overflow-hidden whitespace-nowrap flex-1 min-w-0 ltr:pr-16 rtl:pl-16 text-n-slate-12 ltr:has-[~div_[data-test-id=live-assist-list-clock]]:!pr-28 rtl:has-[~div_[data-test-id=live-assist-list-clock]]:!pl-28"
+        :class="hasUnread ? 'font-semibold' : 'font-medium'"
       >
         {{ currentContact.name }}
       </h4>

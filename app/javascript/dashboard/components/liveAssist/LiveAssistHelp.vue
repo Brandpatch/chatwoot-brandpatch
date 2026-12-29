@@ -42,14 +42,22 @@ const offers = computed(() => {
 });
 
 // With its last step a card goes away, and also when the agent closes it: a slip
-// of the finger needs a way back.
+// of the finger needs a way back. A card with nothing left does not open, so the
+// step that was ticked just before it went, here or in the row, is unticked.
 const lastCard = ref(null);
+const lastTick = ref(null);
 const wasClosed = ref(false);
 watch(
   () => props.view.card,
-  card => {
+  (card, before) => {
     if (!card) return;
+    const wasLeft = ({ id }) =>
+      before?.steps.some(step => step.id === id && !step.done);
+    const ticked = card.steps.find(
+      step => step.done && step.by === 'agent' && wasLeft(step)
+    );
     lastCard.value = card.id;
+    lastTick.value = ticked?.id;
     wasClosed.value = false;
   },
   { immediate: true }
@@ -59,8 +67,11 @@ const closeCard = () => {
   mark(props.view, { card: lastCard.value, state: 'closed' });
   wasClosed.value = true;
 };
-const reopenCard = () =>
-  mark(props.view, { card: lastCard.value, state: 'open' });
+const reopenCard = () => {
+  const step = !wasClosed.value && lastTick.value;
+  const change = step ? { step, done: false } : { state: 'open' };
+  mark(props.view, { card: lastCard.value, ...change });
+};
 
 const ignoreIfJustMoved = useJustMoved(() => {
   const { timer, greeting, next, card } = props.view;

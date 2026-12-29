@@ -1,15 +1,17 @@
 <script setup>
 // [brandpatch] A popover of the live assistant. It is drawn at the end of the
 // page, far from its button, so the keyboard goes in with it and comes back.
-import { useTemplateRef } from 'vue';
+import { nextTick, useTemplateRef } from 'vue';
 import Popover from 'dashboard/components-next/popover/Popover.vue';
 
 const content = useTemplateRef('content');
 let opener = null;
 
-const enter = () => {
+const enter = async () => {
   opener = document.activeElement;
-  content.value.querySelector('button')?.focus({ preventScroll: true });
+  // In a small window it says that it is open before it draws anything.
+  await nextTick();
+  content.value?.querySelector('button')?.focus({ preventScroll: true });
 };
 
 const leave = () => {

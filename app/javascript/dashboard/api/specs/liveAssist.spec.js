@@ -38,6 +38,18 @@ describe('#LiveAssistAPI', () => {
     expect(LiveAssistAPI.expiresAt).toBe(1000);
   });
 
+  it.each([
+    ['a page', '<!doctype html>'],
+    ['nothing', {}],
+    ['no token', { url: URL_OF_SERVICE }],
+  ])('does not take for a token what is not one: %s', async (_name, data) => {
+    LiveAssistAPI.disconnect();
+    window.axios.get.mockResolvedValue({ data });
+
+    await expect(LiveAssistAPI.connect()).rejects.toThrow();
+    expect(LiveAssistAPI.hasToken).toBe(false);
+  });
+
   it('takes only its own token to the other host', async () => {
     await LiveAssistAPI.state({ conversation: 42, call: 'CA1' });
 

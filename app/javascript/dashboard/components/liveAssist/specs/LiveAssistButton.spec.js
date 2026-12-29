@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import LiveAssistButton from '../LiveAssistButton.vue';
 import { byTestId, makeAssist, makeCard, makeView, stubs } from './support';
 
@@ -12,7 +12,11 @@ describe('LiveAssistButton', () => {
   let wrapper;
 
   const show = props => {
-    wrapper = mount(LiveAssistButton, { props, global: { stubs } });
+    wrapper = mount(LiveAssistButton, {
+      props,
+      attachTo: document.body,
+      global: { stubs },
+    });
   };
   const button = () => wrapper.find(byTestId('toggle'));
   const badge = () => wrapper.find(byTestId('badge'));
@@ -79,6 +83,22 @@ describe('LiveAssistButton', () => {
     await waiting()[1].trigger('click');
     expect(assist.goTo).toHaveBeenCalledWith(43);
     expect(waiting()).toHaveLength(0);
+  });
+
+  it('takes the keyboard to the list in a small window too', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    assist.clocks.value = [{ id: 1, conversationId: 43, state: 'soon' }];
+    show();
+    await button().trigger('click');
+    await flushPromises();
+    vi.unstubAllGlobals();
+
+    expect(wrapper.find('[data-popover-backdrop]').exists()).toBe(true);
+    expect(waiting()[0].element.contains(document.activeElement)).toBe(true);
   });
 
   it('keeps the warning when the sidebar is collapsed', () => {

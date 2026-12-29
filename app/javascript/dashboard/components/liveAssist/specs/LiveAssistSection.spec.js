@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { withFullI18n } from 'test-i18n';
+import { applyMark } from 'dashboard/helper/liveAssist';
 import LiveAssistSection from '../LiveAssistSection.vue';
 import {
   byTestId,
@@ -166,6 +167,47 @@ describe('LiveAssistSection', () => {
 
     assist.chatView.value = makeView();
     await wrapper.vm.$nextTick();
+    vi.advanceTimersByTime(500);
+    await find('reopen').trigger('click');
+    expect(assist.mark).toHaveBeenLastCalledWith(assist.chatView.value, {
+      card: 'card',
+      state: 'open',
+    });
+  });
+
+  it('brings back a card that went away with a step ticked by mistake', async () => {
+    vi.useFakeTimers();
+    const view = makeView({ card: makeCard() });
+    const tick = { card: 'card', step: 'two', done: true };
+    show(view);
+    // The press is seen at once, and the answer has nothing left to do.
+    assist.chatView.value = applyMark(view, tick);
+    await wrapper.vm.$nextTick();
+    assist.chatView.value = makeView();
+    await wrapper.vm.$nextTick();
+    expect(find('card-gone').text()).toContain('Steps finished');
+
+    vi.advanceTimersByTime(500);
+    await find('reopen').trigger('click');
+    expect(assist.mark).toHaveBeenLastCalledWith(assist.chatView.value, {
+      ...tick,
+      done: false,
+    });
+  });
+
+  it('asks for a card that the agent did not finish', async () => {
+    vi.useFakeTimers();
+    const view = makeView({ card: makeCard() });
+    show(view);
+    // Ticked, answered, and later the assistant saw the rest in the chat.
+    const ticked = applyMark(view, { card: 'card', step: 'one', done: true });
+    assist.chatView.value = ticked;
+    await wrapper.vm.$nextTick();
+    assist.chatView.value = structuredClone(ticked);
+    await wrapper.vm.$nextTick();
+    assist.chatView.value = makeView();
+    await wrapper.vm.$nextTick();
+
     vi.advanceTimersByTime(500);
     await find('reopen').trigger('click');
     expect(assist.mark).toHaveBeenLastCalledWith(assist.chatView.value, {

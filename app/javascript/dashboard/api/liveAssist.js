@@ -23,6 +23,7 @@ class LiveAssistAPI extends ApiClient {
 
   async connect() {
     const { data } = await this.get();
+    if (!data?.url || !data.token) throw new Error('Live assistant');
     this.access = data;
   }
 

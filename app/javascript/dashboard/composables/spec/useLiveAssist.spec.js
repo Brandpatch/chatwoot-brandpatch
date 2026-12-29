@@ -255,6 +255,12 @@ describe('useLiveAssist', () => {
       section.remove();
     });
 
+    it('saves nothing when it is already in sight', async () => {
+      state.uiSettings.value = { ...SETTINGS, something_else: 1 };
+      await assist.openSection();
+      expect(state.updateUISettings).not.toHaveBeenCalled();
+    });
+
     it('goes from another screen to the conversation of the call', async () => {
       state.route.name = 'contacts_dashboard_index';
       useCallsStore().calls = [

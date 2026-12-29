@@ -88,9 +88,13 @@ const askToken = async time => {
     await LiveAssistAPI.connect();
   } catch (error) {
     refusals += 1;
-    // There is no assistant here, and asking again would not bring it.
-    if (error.response?.status === 404) stop();
+    // There is no assistant here, and asking again would not bring it. Where
+    // there was one until now, it may.
+    if (error.response?.status === 404 && !liveAssist.me) stop();
+    return;
   }
+  // A call that begins now is not heard until the service says that it may be.
+  pulse?.onmessage();
 };
 
 const ask = async time => {
@@ -108,6 +112,10 @@ const ask = async time => {
   try {
     const answer = await LiveAssistAPI.state(question, current.signal);
     if (request !== current) return;
+    // Half an answer is none: the list of conversations reads its clocks here.
+    if (!answer?.me || !answer.timers?.every(Boolean)) {
+      throw new Error('Live assistant');
+    }
     answeredAt = performance.now();
     refusals = 0;
     liveAssist.setTime(answer.now);

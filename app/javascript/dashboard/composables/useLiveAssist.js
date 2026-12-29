@@ -27,6 +27,13 @@ import { emitter } from 'shared/helpers/mitt';
 // Two buttons one after the other, or a double click: one sentence.
 const INSERT_GAP = 1000;
 
+// The settings of the profile with the section in the column and unfolded.
+const IN_SIGHT = {
+  is_contact_sidebar_open: true,
+  is_copilot_panel_open: false,
+  is_live_assist_open: true,
+};
+
 /**
  * [brandpatch] The live assistant for the components: the only thing they use.
  * `LiveAssistSession` keeps it up to date, and nothing here asks for it.
@@ -210,11 +217,10 @@ export function useLiveAssist() {
   // button is its header. On a screen without a conversation it is the one of the
   // call.
   const openSection = async () => {
-    updateUISettings({
-      is_contact_sidebar_open: true,
-      is_copilot_panel_open: false,
-      is_live_assist_open: true,
-    });
+    const isInSight = Object.keys(IN_SIGHT).every(
+      key => uiSettings.value[key] === IN_SIGHT[key]
+    );
+    if (!isInSight) updateUISettings(IN_SIGHT);
     if (!openConversationId.value) await goTo(callView.value.conversationId);
     await nextTick();
     // The focus brings it into view, and moves nothing when it already is: the

@@ -396,7 +396,9 @@ export default {
 
       this.conversationPanel.scrollTop = calculateScrollTop(
         this.conversationPanel.scrollHeight,
-        this.$el.scrollHeight,
+        // [brandpatch] The row of the live assistant takes its room from the messages
+        this.$el.scrollHeight -
+          2 * (this.$refs.liveAssist?.$el?.offsetHeight ?? 0),
         relevantMessages
       );
     },
@@ -555,7 +557,7 @@ export default {
       </div>
       <ResolutionMacroReminder v-if="isOpen" />
       <!-- [brandpatch] Live assistant -->
-      <LiveAssistNow />
+      <LiveAssistNow ref="liveAssist" />
       <ResizableEditorWrapper
         ref="resizableEditorWrapperRef"
         :container-height="Math.max(0, containerHeight - topBannerHeight)"
