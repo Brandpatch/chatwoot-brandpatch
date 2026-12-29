@@ -64,7 +64,7 @@ instancias EC2, el despliegue, los avisos y el estado de los respaldos— ver
   - [Feature flags](#feature-flags)
   - [Dirección y tokens](#dirección-y-tokens)
   - [El audio de una llamada](#el-audio-de-una-llamada)
-  - [El panel](#el-panel)
+  - [En la pantalla](#en-la-pantalla)
   - [Mapa de archivos (backend)](#mapa-de-archivos-backend-4)
   - [Mapa de archivos (frontend)](#mapa-de-archivos-frontend-5)
   - [Verificación rápida en dev](#verificación-rápida-en-dev-1)
@@ -1613,11 +1613,13 @@ prueba en una segunda cuenta para confirmar el aislamiento por cuenta.
 
 ## Asistente en vivo
 
-Panel lateral que acompaña al agente mientras atiende un chat o una llamada.
-**El asistente es otro servicio, con su propio repositorio**: acá solo están el
-iframe que lo muestra, los tokens que dicen quién mira y la copia del audio de
-las llamadas. Este repositorio es público, así que ninguna regla, texto o
-dirección del asistente va acá.
+Acompaña al agente mientras atiende un chat o una llamada, dentro de las
+pantallas de siempre: una fila sobre la caja de respuesta, una sección en la
+columna del contacto, un reloj en la lista de chats y el widget de la llamada.
+**El asistente es otro servicio, con su propio repositorio**: acá solo están lo
+que se dibuja, los tokens que dicen quién mira y la copia del audio de las
+llamadas. Este repositorio es público, así que ninguna regla, texto o dirección
+del asistente va acá: todo eso llega en sus respuestas.
 
 Nada de esto puede romper un chat o una llamada: si el asistente no responde, no
 aparece ni el botón, y si falla algo al preparar el audio la llamada recibe el
@@ -1629,7 +1631,7 @@ Los dos en `config/features.yml`, `column: feature_flags_ext_1`, `enabled: false
 
 | Flag | Qué enciende |
 |---|---|
-| `live_assist_brandpatch` | El panel, el botón y los tokens. También el audio de las prácticas de un inbox Training, donde el "cliente" es una IA |
+| `live_assist_brandpatch` | Todo lo que se ve y los tokens. También el audio de las prácticas de un inbox Training, donde el "cliente" es una IA |
 | `live_assist_calls_brandpatch` | El audio de las llamadas con clientes. Solo, sin el anterior, no hace nada |
 
 ```ruby
@@ -1642,14 +1644,15 @@ account.disable_features!('live_assist_brandpatch', 'live_assist_calls_brandpatc
 **El flag lo enciende para toda la cuenta, no persona por persona.** Quién lo
 tiene lo decide el asistente, y en producción lo tiene cada agente desde el
 primer momento, con sus llamadas si también está el segundo flag. Un
-administrador puede apagar a una persona desde el propio panel. El dashboard lee
-los flags al cargar: después de cambiarlos hay que refrescar la página.
+administrador puede apagar a una persona en "Equipo", al final de la sección. El
+dashboard lee los flags al cargar: después de cambiarlos hay que refrescar la
+página.
 
 ### Dirección y tokens
 
 | Variable | Qué es |
 |---|---|
-| `LIVE_ASSIST_URL` | La página del asistente (`https://<host>/assist/`). Opcional |
+| `LIVE_ASSIST_URL` | La dirección del asistente (`https://<host>/assist/`). El navegador le pregunta en `api/`, debajo de ella, así que el asistente tiene que permitir el origen de este Chatwoot (CORS). Opcional |
 | `VOICE_AI_STREAM_URL` | Sin la anterior, se usa el host de esta. Sin ninguna de las dos, todo queda apagado |
 | `VOICE_AI_SHARED_SECRET` | El secreto que ya se comparte con el servidor de voz. De acá sale la clave de los tokens |
 | `FRONTEND_URL` | La dirección de este Chatwoot, que también entra en la clave. El asistente tiene que tener la misma |
@@ -1669,8 +1672,9 @@ si se cambia el formato, hay que cambiarlo a la vez en el asistente.
 
 ### El audio de una llamada
 
-1. El panel avisa si las llamadas de esa persona se pueden escuchar. Solo
-   entonces `twilioVoiceClient.js` agrega `live_assist: '1'` al conectar.
+1. El asistente dice si las llamadas de esa persona se pueden escuchar, haya o no
+   una conversación abierta. Solo entonces `twilioVoiceClient.js` agrega
+   `live_assist: '1'` al conectar.
 2. `VoiceController#conference_twiml` agrega, antes del `<Dial>` y **solo en la
    pierna del agente**, `<Start><Stream track="both_tracks">` con el token. La
    pista `inbound` es el agente y la `outbound` lo que el agente oye.
@@ -1680,40 +1684,52 @@ Cualquier error queda en el log como `LIVE_ASSIST_STREAM_FAILED`. Twilio acepta
 menos de 500 caracteres por parámetro, contando el nombre: por eso el nombre del
 agente va recortado a 80 bytes.
 
-### El panel
+### En la pantalla
 
-- **El iframe se monta una vez y sigue montado con el panel cerrado**, porque sus
-  avisos tienen que seguir corriendo. No moverlo de lugar en el árbol ni ponerlo
-  bajo un `v-if` que cambie: se recargaría.
-- El botón está en la barra lateral, encima de "Agentes en línea": es lo único
-  que se ve en todas las pantallas sin tapar la caja de respuesta ni el widget de
-  llamada. Su color y su número dicen qué está esperando.
-- **Se ve al lado de las conversaciones, y en cualquier pantalla durante una
-  llamada.** En las demás (Informes, Contactos, Ajustes) queda oculto pero
-  montado, y el botón sigue avisando: apretarlo ahí lleva a las conversaciones,
-  con el panel abierto.
-- **La primera vez se abre solo**, en una ventana de 1280 px o más, a quien lo
-  tiene encendido. Abrirlo o cerrarlo queda en `is_live_assist_panel_open` de sus
-  preferencias, y con ese valor puesto no vuelve a abrirse solo.
-- **Un solo panel lateral a la vez.** Abrirlo cierra el de contacto y el de
-  Copilot. Al revés, `useLiveAssist` lo da por cerrado mientras alguno de esos
-  esté abierto, sin que ellos sepan que existe; al cerrarlos, vuelve.
-- El widget de llamada nunca lo tapa: arranca al lado y, si el agente lo había
-  dejado donde ahora está el panel, se corre.
-- Solo se escuchan mensajes de la ventana del iframe y de su origen exacto.
-- "Insertar" escribe en la caja de respuesta solo si esa conversación sigue
-  abierta, se puede responder, hay un editor y no está en nota privada. Siempre
-  contesta `assist:inserted` con `ok`, para que el panel no diga que puso un texto
-  que no puso. `LiveAssistInsert.spec.js` lo prueba con la caja real.
-- El token se pide como mucho una vez cada 30 segundos, aunque el asistente lo
-  pida sin parar: con dos secretos distintos, cada pestaña abierta pediría uno
-  tras otro. Si falla el primero todavía no hay página que lo vuelva a pedir, así
-  que lo repite el dashboard, esperando el doble cada vez (de 30 segundos a 8
-  minutos). Un `404` no se repite: es que no hay asistente.
-- **Un clic dentro del iframe le quita el foco a la ventana**, y
-  `WindowVisibilityHelper` lo leía como "el agente no está": sonaban los avisos
-  del chat que tenía delante y las llamadas salientes no se unían solas. Por eso
-  mira también `document.hasFocus()`.
+- **`LiveAssistSession.vue` es lo único que pregunta.** Se monta una vez en
+  `Dashboard.vue`, no dibuja nada y deja lo que sabe en el store. Los componentes
+  usan solo `useLiveAssist`.
+- **Las credenciales del agente no salen de Chatwoot.** El token se le pide a
+  Rails con axios; al asistente se le habla con `fetch` y solo con ese token,
+  porque los encabezados de axios llevan la sesión.
+- Pregunta como mucho una vez cada 2 segundos por pestaña, y cada 5 cuando nadie
+  mira. Al cambiar de conversación pregunta enseguida, pero adelantando el turno
+  siguiente, no agregando uno.
+- **Si el asistente no responde, no hay nada suyo en la pantalla y no es un
+  error.** Si deja de responder, a los 12 segundos se avisa y el reloj sigue; a
+  los 2 minutos lo que se sabía es viejo y desaparece. Pregunta cada vez menos,
+  hasta una vez cada 30 segundos.
+- El token se renueva 2 minutos antes de vencer y se pide como mucho una vez cada
+  30 segundos. Si lo rechazan siempre (dos secretos distintos), la espera se
+  duplica hasta 8 minutos. Un `404` no se repite: es que no hay asistente.
+  Al volver la conexión pregunta enseguida. Quién es el agente no se olvida: una
+  llamada que empieza en ese momento se escucha igual.
+- Una marca se ve al instante y después la corrige la respuesta. Una respuesta que
+  salió antes de la marca, o que es de otra conversación, se descarta.
+- El pulso sale de un worker, porque el navegador frena los relojes de una pestaña
+  que nadie mira. El sonido suena en una sola pestaña, haya leído o no la
+  bienvenida, y cada agente lo puede apagar en la sección.
+- **En la sección solo se ve lo de ahora**: el reloj y el paso. El resto (los demás
+  pasos, qué no decir, lo que no puede faltar) es una línea por tema que se abre, y
+  queda como la dejó cada agente (`is_live_assist_<nombre>_open` en sus
+  preferencias). Los datos del contacto tienen que seguir a la vista arriba.
+- El número del menú son clientes que esperan demasiado o a los que se les acaba el
+  tiempo, y nada más. En una ventana de menos de 768 px no están ni el menú ni la
+  lista: ahí lo dice la fila, con la misma lista de quién espera.
+- El reloj de la lista va al lado de la hora, no en la fila de etiquetas, para que
+  ninguna tarjeta cambie de alto.
+- `is_live_assist_panel_open` es del panel anterior, que cerraba la columna del
+  contacto. A quien lo tenía abierto se le abre la columna una sola vez.
+- "Usar" escribe en la caja de respuesta solo si esa conversación sigue abierta,
+  se puede responder, hay un editor y no está en nota privada.
+  `LiveAssistInsert.spec.js` lo prueba con la caja real. El botón no puede
+  retener el foco de la caja (`mousedown.prevent`): el borrador se guarda al
+  perderlo, y de ahí se sabe si falta un espacio.
+- **En una llamada el paso sale en un solo lugar**: en la fila si está abierta la
+  conversación de la llamada, y en el widget si el agente está en otra parte.
+  Mientras la llamada pide algo, la fila de otro chat se calla.
+- El botón del menú está en todas las pantallas: dice quién espera y lleva a la
+  sección, también si el agente la plegó o cerró la columna.
 
 ### Mapa de archivos (backend)
 
@@ -1721,7 +1737,7 @@ agente va recortado a 80 bytes.
 |---|---|
 | `config/features.yml` | Los dos flags |
 | `config/routes.rb` | `resource :live_assist, only: [:show]` en `namespace :custom` |
-| `custom/app/controllers/custom/api/v1/accounts/live_assist_controller.rb` | Dirección y token del panel |
+| `custom/app/controllers/custom/api/v1/accounts/live_assist_controller.rb` | Dirección y token del asistente |
 | `custom/app/services/custom/live_assist/address.rb` | Dirección de la página y del stream |
 | `custom/app/services/custom/live_assist/token.rb` | Firma de los tokens |
 | `custom/app/services/custom/live_assist/call_stream.rb` | Quién se puede escuchar, y el token de una llamada |
@@ -1732,15 +1748,22 @@ agente va recortado a 80 bytes.
 | Archivo | Qué hace |
 |---|---|
 | `app/javascript/dashboard/featureFlags.js` | Constantes `LIVE_ASSIST_BRANDPATCH` y `LIVE_ASSIST_CALLS_BRANDPATCH` |
-| `app/javascript/dashboard/api/liveAssist.js` | Cliente del endpoint |
-| `app/javascript/dashboard/stores/liveAssist.js` | Lo último que dijo el asistente: encendido, nivel y cantidad |
-| `app/javascript/dashboard/composables/useLiveAssist.js` | Quién lo tiene, en qué pantallas se ve, abrir y cerrar |
-| `app/javascript/dashboard/components/liveAssist/LiveAssistContainer.vue` | El iframe, los mensajes en los dos sentidos y el token |
-| `app/javascript/dashboard/components/liveAssist/LiveAssistButton.vue` | El botón de la barra lateral |
-| `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta el panel al lado de `CopilotContainer` |
-| `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Monta el botón |
-| `app/javascript/dashboard/components-next/call/FloatingCallWidget.vue` | Le deja su lugar al panel |
-| `app/javascript/dashboard/helper/AudioAlerts/WindowVisibilityHelper.js` | Un clic en el iframe no es irse de la ventana |
+| `app/javascript/dashboard/api/liveAssist.js` | El token de Rails y las preguntas al asistente |
+| `app/javascript/dashboard/helper/liveAssist.js` | Qué se muestra y cuándo avisa: funciones puras |
+| `app/javascript/dashboard/helper/liveAssistSound.js` | El sonido, una vez entre todas las pestañas |
+| `app/javascript/dashboard/stores/liveAssist.js` | Lo que se sabe: quién mira, el chat, la llamada y los relojes |
+| `app/javascript/dashboard/composables/useLiveAssist.js` | Lo único que usan los componentes |
+| `app/javascript/dashboard/components/liveAssist/LiveAssistSession.vue` | Pregunta, avisa y dice si las llamadas se escuchan |
+| `app/javascript/dashboard/components/liveAssist/` | El resto es lo que se ve: la fila, la sección, el reloj de la lista, el botón y los diálogos |
+| `app/javascript/dashboard/composables/useUISettings.js` | La sección, primera en el orden de la columna |
+| `app/javascript/dashboard/constants/localStorage.js` | El sonido y la bienvenida, por navegador |
+| `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta la sesión |
+| `app/javascript/dashboard/components/widgets/conversation/MessagesView.vue` | Monta la fila sobre la caja de respuesta |
+| `app/javascript/dashboard/routes/dashboard/conversation/ContactPanel.vue` | Monta la sección en la columna del contacto |
+| `app/javascript/dashboard/components/widgets/conversation/ConversationCard.vue` y `app/javascript/dashboard/components-next/Conversation/ConversationCard/ConversationCardExpanded.vue` | El reloj en la lista, angosta y ancha |
+| `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Monta el botón del menú |
+| `app/javascript/dashboard/components-next/call/FloatingCallWidget.vue` | Qué decir en la llamada desde otra pantalla. Si crece, sube, y no pierde el lugar que eligió el agente |
+| `app/javascript/dashboard/components/widgets/conversation/ConversationSidebar.vue` | En pantallas chicas, un clic en un diálogo no cierra la columna |
 | `app/javascript/dashboard/api/channel/voice/twilioVoiceClient.js` | `live_assist` en los parámetros de la llamada |
 | `app/javascript/dashboard/i18n/locale/{en,es}/general.json` | Textos `LIVE_ASSIST.*` |
 
@@ -1751,8 +1774,8 @@ puts Custom::LiveAssist::Address.panel_url.inspect   # nil = no hay asistente co
 puts Custom::LiveAssist::Address.stream_url.inspect
 ```
 
-Con el flag apagado no hay botón, no se pide nada a `/live_assist` y el endpoint
-responde `404`. Con el flag encendido, el botón aparece en cuanto el asistente
-responde. Para el audio, probar primero en un inbox Training, que no necesita el
+Con el flag apagado no hay nada en la pantalla, no se pide nada a `/live_assist` y
+el endpoint responde `404`. Con el flag encendido, todo aparece en cuanto el
+asistente responde. Para el audio, probar primero en un inbox Training, que no necesita el
 segundo flag, y mirar en el Inspector de Twilio que el TwiML de la pierna del
 agente trae `<Start>` y la del cliente no.

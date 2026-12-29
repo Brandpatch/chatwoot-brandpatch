@@ -1,31 +1,60 @@
-import { computed } from 'vue';
+import { computed, nextTick } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import { useAlert } from 'dashboard/composables';
 import { useMapGetter } from 'dashboard/composables/store';
-import { useAdmin } from 'dashboard/composables/useAdmin';
 import { useUISettings } from 'dashboard/composables/useUISettings';
 import { useCallsStore } from 'dashboard/stores/calls';
 import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
+import LiveAssistAPI from 'dashboard/api/liveAssist';
+import { REPLY_EDITOR_MODES } from 'dashboard/components/widgets/WootWriter/constants';
+import wootConstants from 'dashboard/constants/globals';
 import { FEATURE_FLAGS } from 'dashboard/featureFlags';
+import {
+  getEffectiveChannelType,
+  removeSignature,
+} from 'dashboard/helper/editorHelper';
+import { situationOf } from 'dashboard/helper/liveAssist';
+import { ring } from 'dashboard/helper/liveAssistSound';
 import {
   isAConversationRoute,
   isAInboxViewRoute,
 } from 'dashboard/helper/routeHelpers';
+import { BUS_EVENTS } from 'shared/constants/busEvents';
+import { copyTextToClipboard } from 'shared/helpers/clipboard';
+import { emitter } from 'shared/helpers/mitt';
+
+// Two buttons one after the other, or a double click: one sentence.
+const INSERT_GAP = 1000;
+
+// The settings of the profile with the section in the column and unfolded.
+const IN_SIGHT = {
+  is_contact_sidebar_open: true,
+  is_copilot_panel_open: false,
+  is_live_assist_open: true,
+};
 
 /**
- * Who has the live assistant and whether its panel is open. Shared by the panel,
- * by the button that opens it and by the call widget, which makes room for it.
+ * [brandpatch] The live assistant for the components: the only thing they use.
+ * `LiveAssistSession` keeps it up to date, and nothing here asks for it.
  */
 export function useLiveAssist() {
+  const { t, locale } = useI18n();
   const route = useRoute();
   const router = useRouter();
   const callsStore = useCallsStore();
   const liveAssist = useLiveAssistStore();
   const { uiSettings, updateUISettings } = useUISettings();
-  const { isAdmin } = useAdmin();
+
   const accountId = useMapGetter('getCurrentAccountId');
   const isFeatureEnabledonAccount = useMapGetter(
     'accounts/isFeatureEnabledonAccount'
   );
+  const currentChat = useMapGetter('getSelectedChat');
+  const getInbox = useMapGetter('inboxes/getInbox');
+  const replyMode = useMapGetter('draftMessages/getReplyEditorMode');
+  const getDraft = useMapGetter('draftMessages/get');
+  const messageSignature = useMapGetter('getMessageSignature');
 
   const isEnabled = computed(() =>
     isFeatureEnabledonAccount.value(
@@ -33,74 +62,221 @@ export function useLiveAssist() {
       FEATURE_FLAGS.LIVE_ASSIST_BRANDPATCH
     )
   );
+  const me = computed(() => liveAssist.me);
+  const isAdmin = computed(() => !!me.value?.admin);
 
-  // Administrators turn people on and off from the panel itself, so they get it
-  // even while they are off. Everybody else sees nothing while they are off, and
-  // nobody does when the assistant does not answer.
+  // Administrators turn people on and off from here, so they get it even while
+  // they are off. Nobody does when the assistant does not answer.
   const isAvailable = computed(
     () =>
       isEnabled.value &&
       liveAssist.isReady &&
-      (liveAssist.isOn || isAdmin.value)
+      (me.value.chats || me.value.calls || isAdmin.value)
   );
 
-  const isOnConversationPage = computed(
-    () =>
-      isAConversationRoute(route.name, true) ||
-      isAInboxViewRoute(route.name, true)
-  );
-
-  // Beside the conversations, or a call wherever it is taken. On any other
-  // screen it would only take room; its button keeps warning there.
-  const hasPlace = computed(
-    () => isOnConversationPage.value || !!callsStore.activeCall
-  );
-
-  // One side panel at a time: there is no room for two. The contact and copilot
-  // panels win as soon as one of them opens, wherever that happens, without
-  // having to know about this one.
-  const isOpen = computed(() => {
-    const {
-      is_live_assist_panel_open: isLiveAssistPanelOpen,
-      is_contact_sidebar_open: isContactSidebarOpen,
-      is_copilot_panel_open: isCopilotPanelOpen,
-    } = uiSettings.value;
-    return (
-      isAvailable.value &&
-      hasPlace.value &&
-      !!isLiveAssistPanelOpen &&
-      !isContactSidebarOpen &&
-      !isCopilotPanelOpen
-    );
+  // The inbox view leaves its conversation selected when the agent goes to
+  // another screen, so the route has to say that one is open.
+  const openConversationId = computed(() => {
+    const isOnConversation =
+      isAConversationRoute(route.name) || isAInboxViewRoute(route.name);
+    return (isOnConversation && currentChat.value.id) || null;
   });
 
-  // From a screen where the panel does not show, the button takes the agent to
-  // the conversations, as the rest of the sidebar does, and it is open there.
-  const open = () => {
-    updateUISettings({
-      is_live_assist_panel_open: true,
-      is_contact_sidebar_open: false,
-      is_copilot_panel_open: false,
-    });
-    if (!hasPlace.value) {
-      router.push({
-        name: 'home',
-        params: { accountId: route.params.accountId },
-      });
+  const chatView = computed(() => {
+    const { chat } = liveAssist.data;
+    return chat?.conversationId === openConversationId.value ? chat : null;
+  });
+
+  const callView = computed(() => {
+    const { call } = liveAssist.data;
+    return call?.callId === callsStore.activeCall?.callSid ? call : null;
+  });
+
+  // Why `chatView` has something or nothing to show, see `situationOf`:
+  // loading, off, offAdmin, onlyCalls, onlyChats, notHeard, unknown, notYours,
+  // bot, nobody or chat.
+  const situation = computed(() =>
+    situationOf(
+      { me: me.value, chat: chatView.value, known: liveAssist.known },
+      {
+        isAnswered:
+          liveAssist.answeredFor?.conversation === openConversationId.value,
+        isTalking:
+          !callView.value &&
+          callsStore.activeCall?.conversationId === openConversationId.value,
+      }
+    )
+  );
+
+  const clockOf = conversationId =>
+    liveAssist.clocks.find(clock => clock.conversationId === conversationId) ??
+    null;
+
+  // Nearly all the agents speak Spanish, whatever the language of their browser.
+  const words = text => (/^en\b/i.test(locale.value) ? text.en : text.es);
+  const sentence = (view, text) => text[view.language] ?? text.es;
+
+  // Resolves with the new view, or with nothing when it was not saved.
+  const mark = async (view, change) => {
+    try {
+      return await liveAssist.mark(view, change);
+    } catch {
+      useAlert(t('LIVE_ASSIST.NOT_SAVED'));
+      return null;
     }
   };
 
-  const close = () => updateUISettings({ is_live_assist_panel_open: false });
+  // The reply box listens to the first event and the editor inside it to the
+  // second one. Without both the text would be lost: the box has no editor while
+  // a voice message is being recorded, for one.
+  const hasReplyEditor = () =>
+    [
+      BUS_EVENTS.INSERT_INTO_NORMAL_EDITOR,
+      BUS_EVENTS.INSERT_INTO_RICH_EDITOR,
+    ].every(event => emitter.all.get(event)?.length);
 
-  const toggle = () => (isOpen.value ? close() : open());
+  const whyNotInsert = conversationId => {
+    if (conversationId !== openConversationId.value) {
+      return t('LIVE_ASSIST.INSERT_ELSEWHERE');
+    }
+    if (!currentChat.value.can_reply || !hasReplyEditor()) {
+      return t('LIVE_ASSIST.INSERT_CLOSED');
+    }
+    if (replyMode.value === REPLY_EDITOR_MODES.NOTE) {
+      return t('LIVE_ASSIST.INSERT_ON_NOTE');
+    }
+    return null;
+  };
+
+  // The reply box saves its draft when it loses the focus, so by the time the
+  // agent presses a button it says what is written: a button that keeps the
+  // focus in the box (`mousedown.prevent`) would break this. A signature is in
+  // it from the start, below the place where the agent writes.
+  const hasTextWithoutSpace = conversationId => {
+    const draft = getDraft.value(
+      `draft-${conversationId}-${REPLY_EDITOR_MODES.REPLY}`
+    );
+    const { channel_type: channelType, medium } = getInbox.value(
+      currentChat.value.inbox_id
+    );
+    const written = removeSignature(
+      draft,
+      messageSignature.value || '',
+      getEffectiveChannelType(channelType, medium)
+    );
+    return !!written.trim() && /\S$/.test(draft);
+  };
+
+  // In a small window the column is over the reply box, where the text is now.
+  const uncoverReply = () => {
+    const isSmallScreen =
+      window.innerWidth < wootConstants.SMALL_SCREEN_BREAKPOINT;
+    if (isSmallScreen && uiSettings.value.is_contact_sidebar_open) {
+      updateUISettings({ is_contact_sidebar_open: false });
+    }
+  };
+
+  // As plain text on every channel: the event for rich text drops the space that
+  // keeps two sentences apart, and reaches every editor on the screen.
+  const insert = ({ conversationId }, text) => {
+    if (performance.now() - liveAssist.insertedAt < INSERT_GAP) return false;
+    const problem = whyNotInsert(conversationId);
+    if (problem) {
+      useAlert(problem);
+      return false;
+    }
+    liveAssist.insertedAt = performance.now();
+    emitter.emit(
+      BUS_EVENTS.INSERT_INTO_NORMAL_EDITOR,
+      hasTextWithoutSpace(conversationId) ? ` ${text}` : text
+    );
+    uncoverReply();
+    return true;
+  };
+
+  const copy = async text => {
+    try {
+      await copyTextToClipboard(text);
+      return true;
+    } catch {
+      useAlert(t('LIVE_ASSIST.NOT_COPIED'));
+      return false;
+    }
+  };
+
+  const goTo = conversationId =>
+    router.push({
+      name: 'inbox_conversation',
+      params: {
+        accountId: route.params.accountId,
+        conversation_id: conversationId,
+      },
+    });
+
+  // The section is the element with `data-live-assist-section`, and its first
+  // button is its header. On a screen without a conversation it is the one of the
+  // call.
+  const openSection = async () => {
+    const isInSight = Object.keys(IN_SIGHT).every(
+      key => uiSettings.value[key] === IN_SIGHT[key]
+    );
+    if (!isInSight) updateUISettings(IN_SIGHT);
+    if (!openConversationId.value) await goTo(callView.value.conversationId);
+    await nextTick();
+    // The focus brings it into view, and moves nothing when it already is: the
+    // name and the phone of the customer are right above.
+    document.querySelector('[data-live-assist-section] button')?.focus();
+  };
+
+  const toggleMute = () => {
+    liveAssist.isMuted = !liveAssist.isMuted;
+    if (!liveAssist.isMuted) ring('soon');
+  };
+
+  const welcome = () => {
+    liveAssist.isWelcomed = true;
+  };
+
+  // What was loaded, or null: the dialog says so in its own place.
+  const orNull = request => request.catch(() => null);
+  const loadRules = () => orNull(LiveAssistAPI.rules());
+  const loadTeam = () => orNull(LiveAssistAPI.team());
+
+  // `change` is `{ chats }` or `{ calls }`. Resolves with the whole team.
+  const setTeam = async (person, change) => {
+    const team = await orNull(
+      LiveAssistAPI.setTeam({ id: person.id, ...change })
+    );
+    if (!team) useAlert(t('LIVE_ASSIST.NOT_SAVED'));
+    return team;
+  };
 
   return {
     isEnabled,
     isAvailable,
-    isOnConversationPage,
-    isOpen,
-    open,
-    close,
-    toggle,
+    me,
+    isAdmin,
+    isLost: computed(() => liveAssist.isLost),
+    openConversationId,
+    chatView,
+    callView,
+    situation,
+    now: computed(() => liveAssist.now),
+    clocks: computed(() => liveAssist.clocks),
+    clockOf,
+    words,
+    sentence,
+    mark,
+    insert,
+    copy,
+    openSection,
+    goTo,
+    isMuted: computed(() => liveAssist.isMuted),
+    toggleMute,
+    isWelcomed: computed(() => liveAssist.isWelcomed),
+    welcome,
+    loadRules,
+    loadTeam,
+    setTeam,
   };
 }

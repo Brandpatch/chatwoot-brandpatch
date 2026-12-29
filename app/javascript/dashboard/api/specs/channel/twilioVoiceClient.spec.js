@@ -32,7 +32,7 @@ describe('#TwilioVoiceClient', () => {
     expect(connect).toHaveBeenCalledWith({ params });
   });
 
-  it('asks for the live assistant only when its panel said so', async () => {
+  it('asks for the live assistant only when its session said so', async () => {
     TwilioVoiceClient.liveAssist = true;
     await join();
 

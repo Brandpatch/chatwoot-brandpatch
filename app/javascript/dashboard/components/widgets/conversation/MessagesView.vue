@@ -8,6 +8,8 @@ import { useSnakeCase } from 'dashboard/composables/useTransformKeys';
 // components
 import ReplyBox from './ReplyBox.vue';
 import ResolutionMacroReminder from './ResolutionMacroReminder.vue';
+// [brandpatch] Live assistant
+import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
 import MessageList from 'next/message/MessageList.vue';
 import ConversationLabelSuggestion from './conversation/LabelSuggestion.vue';
 import Banner from 'dashboard/components/ui/Banner.vue';
@@ -46,6 +48,7 @@ export default {
     MessageList,
     ReplyBox,
     ResolutionMacroReminder,
+    LiveAssistNow,
     Banner,
     ConversationLabelSuggestion,
     Spinner,
@@ -393,7 +396,9 @@ export default {
 
       this.conversationPanel.scrollTop = calculateScrollTop(
         this.conversationPanel.scrollHeight,
-        this.$el.scrollHeight,
+        // [brandpatch] The row of the live assistant takes its room from the messages
+        this.$el.scrollHeight -
+          2 * (this.$refs.liveAssist?.$el?.offsetHeight ?? 0),
         relevantMessages
       );
     },
@@ -551,6 +556,8 @@ export default {
         </div>
       </div>
       <ResolutionMacroReminder v-if="isOpen" />
+      <!-- [brandpatch] Live assistant -->
+      <LiveAssistNow ref="liveAssist" />
       <ResizableEditorWrapper
         ref="resizableEditorWrapperRef"
         :container-height="Math.max(0, containerHeight - topBannerHeight)"

@@ -26,7 +26,6 @@ describe('WindowVisibilityHelper', () => {
       configurable: true,
       get: () => documentHiddenValue,
     });
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   });
 
   afterEach(() => {
@@ -102,15 +101,6 @@ describe('WindowVisibilityHelper', () => {
       helper.isVisible = false;
 
       expect(helper.isWindowVisible()).toBe(false);
-    });
-
-    it('should return true when the focus went into an iframe of the page', () => {
-      const helper = new WindowVisibilityHelper();
-      documentHiddenValue = false;
-      document.hasFocus.mockReturnValue(true);
-      blurCallback();
-
-      expect(helper.isWindowVisible()).toBe(true);
     });
 
     it('should return false when both document is hidden and window is not focused', () => {
