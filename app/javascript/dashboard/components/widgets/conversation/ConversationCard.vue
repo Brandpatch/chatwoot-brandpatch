@@ -13,6 +13,8 @@ import UnreadBadge from 'dashboard/components-next/Conversation/ConversationCard
 import SLACardLabel from './components/SLACardLabel.vue';
 import VoiceCallStatus from './VoiceCallStatus.vue';
 import Checkbox from 'dashboard/components-next/checkbox/Checkbox.vue';
+// [brandpatch] Live assistant
+import LiveAssistListClock from 'dashboard/components/liveAssist/LiveAssistListClock.vue';
 
 const props = defineProps({
   chat: { type: Object, required: true },
@@ -182,8 +184,9 @@ watch(
           />
         </div>
       </div>
+      <!-- [brandpatch] With room for the clock of the live assistant, which only its own component reads -->
       <h4
-        class="conversation--user text-sm my-0 mx-2 capitalize pt-0.5 text-ellipsis overflow-hidden whitespace-nowrap flex-1 min-w-0 ltr:pr-16 rtl:pl-16 text-n-slate-12"
+        class="conversation--user text-sm my-0 mx-2 capitalize pt-0.5 text-ellipsis overflow-hidden whitespace-nowrap flex-1 min-w-0 ltr:pr-16 rtl:pl-16 text-n-slate-12 ltr:has-[~div_[data-test-id=live-assist-list-clock]]:!pr-28 rtl:has-[~div_[data-test-id=live-assist-list-clock]]:!pl-28"
         :class="hasUnread ? 'font-semibold' : 'font-medium'"
       >
         {{ currentContact.name }}
@@ -221,7 +224,9 @@ watch(
         class="absolute flex flex-col ltr:right-3 rtl:left-3"
         :class="showMetaSection ? 'top-8' : 'top-4'"
       >
-        <span class="ml-auto font-normal leading-4 text-xxs">
+        <span class="ml-auto font-normal leading-4 text-xxs flex gap-1.5">
+          <!-- [brandpatch] Live assistant -->
+          <LiveAssistListClock :conversation-id="chat.id" />
           <TimeAgo
             :last-activity-timestamp="chat.timestamp"
             :created-at-timestamp="chat.created_at"

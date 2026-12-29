@@ -48,6 +48,7 @@ const closeContactPanel = () => {
           'dialog.ProseMirror-prompt-backdrop',
           '[data-popover-content]',
           '[data-popover-backdrop]',
+          'dialog', // [brandpatch] The ones of the live assistant open from here
         ],
       },
     ]"

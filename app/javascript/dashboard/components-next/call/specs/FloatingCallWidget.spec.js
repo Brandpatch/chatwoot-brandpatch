@@ -2,24 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createStore } from 'vuex';
 import { LocalStorage } from 'shared/helpers/localStorage';
 import { LOCAL_STORAGE_KEYS } from 'dashboard/constants/localStorage';
+import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
 import FloatingCallWidget from '../FloatingCallWidget.vue';
-
-const state = vi.hoisted(() => ({}));
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { accountId: '1' } }),
   useRouter: () => ({ push: () => {} }),
 }));
-vi.mock('@vueuse/core', async importOriginal => {
-  const { ref } = await import('vue');
-  return {
-    ...(await importOriginal()),
-    useDraggable: (_target, { initialValue }) => ({
-      position: ref(initialValue),
-      isDragging: ref(false),
-    }),
-  };
-});
 vi.mock('dashboard/composables/useCallSession', async () => {
   const { ref } = await import('vue');
   return {
@@ -32,19 +21,15 @@ vi.mock('dashboard/composables/useCallSession', async () => {
     }),
   };
 });
-vi.mock('dashboard/composables/useLiveAssist', () => ({
-  useLiveAssist: () => ({ isOpen: state.isAssistOpen }),
-}));
 vi.mock('dashboard/composables/useWhatsappCallSession', () => ({}));
 vi.mock('dashboard/api/channel/voice/twilioVoiceClient', () => ({
   default: new EventTarget(),
 }));
 
-describe('FloatingCallWidget beside the live assistant', () => {
+describe('the live assistant in the FloatingCallWidget', () => {
   const POSITION = LOCAL_STORAGE_KEYS.VOICE_WIDGET_POSITION;
-  const BESIDE = 'md:ltr:right-[336px]';
   let wrapper;
-  let panel;
+  let resize;
 
   const mountWidget = async () => {
     wrapper = mount(FloatingCallWidget, {
@@ -58,70 +43,62 @@ describe('FloatingCallWidget beside the live assistant', () => {
           }),
         ],
         mocks: { $t: key => key },
-        stubs: { CallCard: true, Icon: true },
+        stubs: { CallCard: true, LiveAssistNow: true, Icon: true },
       },
     });
     await flushPromises();
   };
+  const place = () =>
+    wrapper.findComponent(LiveAssistNow).element.parentElement;
 
-  const placePanel = ({ left, right }) =>
-    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({ left, right });
-
-  beforeEach(async () => {
-    const { ref } = await import('vue');
-    state.isAssistOpen = ref(false);
+  beforeEach(() => {
     vi.stubGlobal('Audio', function Audio() {
       this.pause = () => {};
     });
-    vi.stubGlobal('innerWidth', 1366);
-    vi.stubGlobal('innerHeight', 768);
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      width: 400,
-      height: 186,
+    vi.stubGlobal('ResizeObserver', function ResizeObserver(callback) {
+      resize = callback;
+      this.observe = () => {};
+      this.disconnect = () => {};
     });
-    panel = document.createElement('div');
-    panel.setAttribute('data-live-assist-panel', '');
-    document.body.append(panel);
-    placePanel({ left: 1046, right: 1366 });
+    vi.stubGlobal('innerHeight', 768);
   });
-
   afterEach(() => {
     wrapper.unmount();
-    panel.remove();
     LocalStorage.remove(POSITION);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('starts in its corner, and beside the panel while that is open', async () => {
+  it('grows away from the button to hang up', async () => {
     await mountWidget();
-    expect(wrapper.classes()).toContain('ltr:right-4');
-    expect(wrapper.classes()).not.toContain(BESIDE);
+    expect([...place().classList]).not.toContain('order-last');
+    wrapper.unmount();
 
-    state.isAssistOpen.value = true;
-    await flushPromises();
-    expect(wrapper.classes()).toContain(BESIDE);
-    expect(wrapper.attributes('style')).toBeUndefined();
+    LocalStorage.set(POSITION, { x: 100, y: 100 });
+    await mountWidget();
+    expect([...place().classList]).toContain('order-last');
   });
 
-  it('leaves the place the agent gave it only when the panel opens there', async () => {
-    LocalStorage.set(POSITION, { x: 900, y: 100 });
+  it('stays whole on the screen when it grows', async () => {
+    LocalStorage.set(POSITION, { x: 100, y: 500 });
     await mountWidget();
-    expect(wrapper.element.style.left).toBe('900px');
 
-    state.isAssistOpen.value = true;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 400,
+      height: 400,
+    });
+    resize([]);
     await flushPromises();
-    expect(wrapper.element.style.left).toBe('630px');
-    expect(wrapper.element.style.top).toBe('100px');
-    expect(wrapper.classes()).not.toContain(BESIDE);
-  });
+    expect(wrapper.vm.position).toEqual({ x: 100, y: 352 });
 
-  it('makes room for a panel that was already open, on either side', async () => {
-    state.isAssistOpen.value = true;
-    placePanel({ left: 0, right: 320 });
-    LocalStorage.set(POSITION, { x: 50, y: 100 });
-    await mountWidget();
-
-    expect(wrapper.element.style.left).toBe('336px');
+    // It goes back to where the agent put it.
+    HTMLElement.prototype.getBoundingClientRect.mockReturnValue({
+      width: 400,
+      height: 200,
+    });
+    resize([]);
+    await flushPromises();
+    expect(wrapper.vm.position).toEqual({ x: 100, y: 500 });
+    expect(LocalStorage.get(POSITION)).toEqual({ x: 100, y: 500 });
   });
 });

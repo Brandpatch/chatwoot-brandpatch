@@ -313,7 +313,7 @@
   display_name: Agent Availability Timeline (Brandpatch)
   enabled: false
   column: feature_flags_ext_1
-# [brandpatch] Live assistant: the panel beside the conversation and its tokens.
+# [brandpatch] Live assistant: what it shows in the conversations and its tokens.
 - name: live_assist_brandpatch
   display_name: Live Assistant (Brandpatch)
   enabled: false

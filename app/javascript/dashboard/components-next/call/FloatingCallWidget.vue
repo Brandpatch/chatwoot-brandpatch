@@ -10,10 +10,8 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
-import { useDraggable } from '@vueuse/core';
+import { useDraggable, useResizeObserver } from '@vueuse/core';
 import { useCallSession } from 'dashboard/composables/useCallSession';
-// [brandpatch] Live assistant
-import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { setWhatsappCallMuted } from 'dashboard/composables/useWhatsappCallSession';
 import TwilioVoiceClient from 'dashboard/api/channel/voice/twilioVoiceClient';
 import { frontendURL, conversationUrl } from 'dashboard/helper/URLHelper';
@@ -24,6 +22,8 @@ import { syncIncomingCallNotifications } from 'dashboard/helper/callDesktopNotif
 import { useAlert } from 'dashboard/composables';
 import { isLocalCall } from 'dashboard/helper/voice';
 import CallCard from 'dashboard/components-next/call/CallCard.vue';
+// [brandpatch] Live assistant
+import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
 import MinimizedCallBubble from 'dashboard/components-next/call/MinimizedCallBubble.vue';
 import NextButton from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
@@ -49,8 +49,6 @@ const {
   formattedCallDuration,
 } = useCallSession();
 
-const { isOpen: isAssistOpen } = useLiveAssist();
-
 // The widget sits over the reply box, so an agent writing a note while on a
 // call cannot reach what they are typing. It can be dragged anywhere and
 // collapsed to a pill, and both choices are remembered per browser.
@@ -69,36 +67,23 @@ const isMinimized = ref(
   Boolean(LocalStorage.get(LOCAL_STORAGE_KEYS.VOICE_WIDGET_MINIMIZED))
 );
 
-// [brandpatch] The window without the live assistant's panel: what it says is
-// for the call this widget is about, so the widget never covers it.
-const freeSides = () => {
-  const panel = isAssistOpen.value
-    ? document.querySelector('[data-live-assist-panel]')
-    : null;
-  if (!panel) return { left: 0, right: window.innerWidth };
-
-  const { left, right } = panel.getBoundingClientRect();
-  return left >= window.innerWidth - right
-    ? { left: 0, right: left }
-    : { left: right, right: window.innerWidth };
-};
-
 // Keeps the widget fully on screen: a position saved on a wide window would
 // otherwise put it out of reach on a narrow one.
 const clampToViewport = ({ x, y }) => {
   const rect = widgetRef.value?.getBoundingClientRect();
   if (!rect) return { x, y };
 
-  const { left, right } = freeSides();
-  const minX = left + VIEWPORT_MARGIN;
-  const maxX = Math.max(minX, right - rect.width - VIEWPORT_MARGIN);
+  const maxX = Math.max(
+    VIEWPORT_MARGIN,
+    window.innerWidth - rect.width - VIEWPORT_MARGIN
+  );
   const maxY = Math.max(
     VIEWPORT_MARGIN,
     window.innerHeight - rect.height - VIEWPORT_MARGIN
   );
 
   return {
-    x: Math.min(Math.max(x, minX), maxX),
+    x: Math.min(Math.max(x, VIEWPORT_MARGIN), maxX),
     y: Math.min(Math.max(y, VIEWPORT_MARGIN), maxY),
   };
 };
@@ -164,9 +149,12 @@ const reclamp = async () => {
   persistPosition(clamped);
 };
 
-// [brandpatch] Also at the start: the panel may already be open, on top of the
-// place where the agent once left the widget.
-watch(isAssistOpen, reclamp, { immediate: true });
+// [brandpatch] What the live assistant says changes the height of the widget. The
+// place that the agent chose is kept, for when it is short again.
+useResizeObserver(widgetRef, () => {
+  if (!storedPosition.value || isDragging.value) return;
+  position.value = clampToViewport(storedPosition.value);
+});
 
 onMounted(() => window.addEventListener('resize', reclamp));
 onBeforeUnmount(() => window.removeEventListener('resize', reclamp));
@@ -504,10 +492,6 @@ onBeforeUnmount(() => {
     class="fixed z-50"
     :class="[
       hasCustomPosition ? '' : 'ltr:right-4 rtl:left-4 bottom-4',
-      // [brandpatch] Beside the live assistant's panel: its width and a margin.
-      !hasCustomPosition && isAssistOpen
-        ? 'md:ltr:right-[336px] md:rtl:left-[336px] 2xl:ltr:right-[376px] 2xl:rtl:left-[376px]'
-        : '',
       isMinimized ? 'w-auto' : 'w-[400px]',
     ]"
     :style="positionStyle"
@@ -566,6 +550,12 @@ onBeforeUnmount(() => {
         @reject="rejectIncomingCall(call)"
         @go-to-conversation="goToConversation(call)"
       />
+
+      <!-- [brandpatch] Live assistant, on the side where it does not move the
+           button to hang up, unless the widget is at the edge of the window -->
+      <div class="empty:hidden" :class="{ 'order-last': hasCustomPosition }">
+        <LiveAssistNow in-widget />
+      </div>
 
       <!-- Main Call Widget -->
       <CallCard

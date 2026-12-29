@@ -20,7 +20,7 @@ class TwilioVoiceClient extends EventTarget {
     this.activeConnection = null;
     this.initialized = false;
     this.inboxId = null;
-    // Set by the live assistant's panel when this agent's calls may be heard.
+    // Set by LiveAssistSession when this agent's calls may be heard.
     this.liveAssist = false;
   }
 
