@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,5 +61,6 @@ jobs:
           DIGEST: ${{ needs.build.outputs.digest }}
           AWS_HOST: ${{ secrets.AWS_HOST }}
           AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
-          GHCR_DEPLOY_TOKEN: ${{ secrets.GHCR_DEPLOY_TOKEN }}
+          # The token of this run, read only and gone when it ends. It depends on nobody's account.
+          GHCR_DEPLOY_TOKEN: ${{ github.token }}
         run: bash deployment/rollout/send.sh
