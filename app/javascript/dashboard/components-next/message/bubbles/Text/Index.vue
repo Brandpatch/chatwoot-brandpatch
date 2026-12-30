@@ -3,6 +3,8 @@ import { computed, ref } from 'vue';
 import BaseBubble from 'next/message/bubbles/Base.vue';
 import FormattedContent from './FormattedContent.vue';
 import AttachmentChips from 'next/message/chips/AttachmentChips.vue';
+// [brandpatch] What the customer wrote, in the language of the agent
+import LiveAssistTranslation from 'dashboard/components/liveAssist/LiveAssistTranslation.vue';
 import TranslationToggle from 'dashboard/components-next/message/TranslationToggle.vue';
 import { MESSAGE_TYPES } from '../../constants';
 import { useMessageContext } from '../../provider.js';
@@ -48,6 +50,10 @@ const handleSeeOriginal = () => {
         {{ $t('CONVERSATION.NO_CONTENT') }}
       </span>
       <FormattedContent v-if="renderContent" :content="renderContent" />
+      <!-- [brandpatch] Not when Chatwoot has translated it -->
+      <LiveAssistTranslation
+        v-if="messageType === MESSAGE_TYPES.INCOMING && !hasTranslations"
+      />
       <TranslationToggle
         v-if="hasTranslations"
         class="-mt-3"

@@ -15,6 +15,8 @@ import CopilotReplyBottomPanel from 'dashboard/components/widgets/WootWriter/Cop
 import ArticleSearchPopover from 'dashboard/routes/dashboard/helpcenter/components/ArticleSearch/SearchPopover.vue';
 import CopilotEditorSection from './CopilotEditorSection.vue';
 import MessageSignatureMissingAlert from './MessageSignatureMissingAlert.vue';
+// [brandpatch] Live assistant
+import LiveAssistClear from 'dashboard/components/liveAssist/LiveAssistClear.vue';
 import ReplyBoxBanner from './ReplyBoxBanner.vue';
 import QuotedEmailPreview from './QuotedEmailPreview.vue';
 import { REPLY_EDITOR_MODES } from 'dashboard/components/widgets/WootWriter/constants';
@@ -74,6 +76,7 @@ export default {
     ReplyBoxBanner,
     EmojiIconPicker,
     MessageSignatureMissingAlert,
+    LiveAssistClear,
     ReplyBottomPanel,
     ReplyEmailHead,
     ReplyToMessage,
@@ -1327,6 +1330,14 @@ export default {
       this.$emit('toggleEditorSize');
       this.$nextTick(() => this.messageEditor?.focusEditorInputField());
     },
+    // [brandpatch] What was pressed goes away, so the focus goes to the editor
+    onLiveAssistWrite(message) {
+      this.message = message;
+      this.$nextTick(() => {
+        const pos = this.isSignatureEnabledForInbox ? 'start' : 'end';
+        this.messageEditor?.focusEditorInputField(pos);
+      });
+    },
     onSubmitCopilotReply() {
       const acceptedMessage = this.copilot.accept();
       this.message = acceptedMessage;
@@ -1403,6 +1414,13 @@ export default {
           @record-error="onRecordError"
           @play="recordingAudioState = 'playing'"
           @pause="recordingAudioState = 'paused'"
+        />
+        <!-- [brandpatch] Live assistant -->
+        <LiveAssistClear
+          v-if="isDefaultEditorMode && !isPrivate && !isEditorDisabled"
+          :conversation-id="conversationId"
+          :message="message"
+          @write="onLiveAssistWrite"
         />
         <CopilotEditorSection
           v-if="copilot.isActive.value && !showAudioRecorderEditor"

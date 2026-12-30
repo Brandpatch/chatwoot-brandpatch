@@ -13,4 +13,5 @@ export const LOCAL_STORAGE_KEYS = {
   // [brandpatch] Live assistant
   LIVE_ASSIST_MUTED: 'liveAssistMuted',
   LIVE_ASSIST_WELCOMED: 'liveAssistWelcomed',
+  LIVE_ASSIST_UNTRANSLATED: 'liveAssistUntranslated',
 };

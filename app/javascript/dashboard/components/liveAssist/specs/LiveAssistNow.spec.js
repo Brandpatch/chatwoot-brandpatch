@@ -180,6 +180,52 @@ describe('LiveAssistNow', () => {
     });
   });
 
+  it.each(['chat', 'call'])(
+    'says in a %s what a sentence in another language means',
+    async kind => {
+      const say = { es: '¿Sigue ahí?', en: 'Are you there?', pt: 'Está aí?' };
+      const task = makeTask('step', { say });
+      const more = { kind, status: 'live', task };
+      show(makeView({ ...more, language: 'pt' }));
+
+      const means = button('now-means');
+      expect(means.text()).toBe('It means: Are you there?');
+      expect(means.attributes('lang')).toBe('en');
+      expect(button('now-say').attributes('lang')).toBe('pt');
+      expect(means.element.parentElement.title).toBe(
+        'Está aí?\nIt means: Are you there?'
+      );
+      // Read aloud it has to be whole. In a chat, what the agent can read has
+      // more room than what they cannot.
+      expect(means.classes('line-clamp-2')).toBe(kind === 'chat');
+      expect(button('now-say').classes('line-clamp-1')).toBe(kind === 'chat');
+      wrapper.unmount();
+
+      show(makeView({ ...more, language: 'en' }));
+      expect(button('now-means').exists()).toBe(false);
+      expect(button('now-say').classes('line-clamp-2')).toBe(kind === 'chat');
+      expect(button('now-say').element.parentElement.title).toBe(
+        'Are you there?'
+      );
+    }
+  );
+
+  it('says what asking for more minutes means', async () => {
+    const timer = makeTimer(-1);
+    timer.more[0].text = { es: 'Deme 2 más', en: 'Give me 2 more' };
+    const task = makeTask('more_time', { mark: null });
+    show(makeView({ kind: 'call', status: 'live', task, timer }));
+    await wrapper.findAll(byTestId('minutes'))[0].trigger('click');
+
+    expect(row().text()).toContain('Deme 2 más');
+    expect(button('minutes-means').text()).toBe('It means: Give me 2 more');
+
+    // The same in both languages.
+    await wrapper.findAll(byTestId('minutes'))[1].trigger('click');
+    expect(row().text()).toContain('Give me 3 more');
+    expect(button('minutes-means').exists()).toBe(false);
+  });
+
   it('starts the clock again when the agent says in a call how long', async () => {
     const task = makeTask('more_time', { mark: null });
     const timer = makeTimer(-1);

@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { withFullI18n } from 'test-i18n';
 import { applyMark } from 'dashboard/helper/liveAssist';
 import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
+import { useLiveAssistTranslationStore } from 'dashboard/stores/liveAssistTranslation';
 import LiveAssistSection from '../LiveAssistSection.vue';
 import {
   byTestId,
@@ -71,6 +72,7 @@ describe('LiveAssistSection', () => {
   afterEach(() => {
     vi.useRealTimers();
     wrapper.unmount();
+    localStorage.clear();
   });
 
   it('is not there without the assistant', () => {
@@ -139,6 +141,42 @@ describe('LiveAssistSection', () => {
     assist.openConversationId.value = 43;
     show(makeView({ conversationId: 43 }));
     expect(find('card').exists()).toBe(false);
+  });
+
+  it('says in which language a sentence is, and what it means', () => {
+    const text = { es: 'Hola', en: 'Hello', pt: 'Olá' };
+    const card = makeCard({ say: [{ step: 'one', text }] });
+    show(makeView({ card, language: 'pt' }));
+    expect(find('sentence-note').text()).toBe(
+      'In Portuguese · It means: Hello'
+    );
+    expect(find('sentence-note').attributes('lang')).toBe('en');
+    wrapper.unmount();
+
+    show(makeView({ card, language: 'en' }));
+    expect(find('sentence').text()).toBe('Hello');
+  });
+
+  it('turns the translation of the chat off and on where it is of any use', async () => {
+    const translation = useLiveAssistTranslationStore();
+    assist.me.value.language = true;
+    show(makeView({ language: 'en' }));
+    expect(find('translate').exists()).toBe(false);
+    wrapper.unmount();
+
+    show(makeView({ language: 'es' }));
+    expect(find('translate').attributes()).toMatchObject({
+      'aria-label': 'Translate what the customer writes',
+      'aria-pressed': 'true',
+    });
+    await find('translate').trigger('click');
+    expect(translation.isOff).toBe(true);
+    wrapper.unmount();
+
+    // A service of before this does not translate.
+    delete assist.me.value.language;
+    show(makeView({ language: 'es' }));
+    expect(find('translate').exists()).toBe(false);
   });
 
   it('puts what to say under the step for now, and ticks a step', async () => {

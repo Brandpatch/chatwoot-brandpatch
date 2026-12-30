@@ -1688,7 +1688,7 @@ agente va recortado a 80 bytes.
 
 - **`LiveAssistSession.vue` es lo único que pregunta.** Se monta una vez en
   `Dashboard.vue`, no dibuja nada y deja lo que sabe en los stores. Los
-  componentes usan solo `useLiveAssist` y `useLiveAssistAdvice`.
+  componentes usan solo los composables `useLiveAssist*`.
 - **Las credenciales del agente no salen de Chatwoot.** El token se le pide a
   Rails con axios; al asistente se le habla con `fetch` y solo con ese token,
   porque los encabezados de axios llevan la sesión.
@@ -1743,6 +1743,30 @@ agente va recortado a 80 bytes.
   Mientras la llamada pide algo, la fila de otro chat se calla.
 - El botón del menú está en todas las pantallas: dice quién espera y lleva a la
   sección, también si el agente la plegó o cerró la columna.
+- **Cuando el cliente no habla el idioma del agente**, cada frase para decir trae
+  debajo lo que quiere decir en el idioma de su Chatwoot. Eso está siempre; lo que
+  sigue, solo si el asistente dice que puede (`me.language`).
+- **Lo que escribe el cliente se traduce debajo, dentro de su burbuja, y el original
+  no se toca.** Se piden de a 10, lo más nuevo primero, y solo por id: el texto no
+  sale del navegador. Mientras no llega, o si falla, no se ve nada; se intenta unas
+  veces (enseguida si el asistente todavía no leyó el mensaje, más despacio si falló)
+  y no más hasta que se vuelve a abrir la conversación. No se traducen notas,
+  mensajes del agente ni correos, ni lo que ya tradujo Chatwoot. Cada agente lo
+  puede apagar en la sección, por navegador. Quien estaba leyendo el último mensaje
+  lo sigue viendo cuando llegan las traducciones.
+- **"Dejarlo claro" no envía nada.** Muestra sobre el editor cómo le llega al
+  cliente lo que el agente escribió y qué quiere decir, y el agente decide si lo
+  pone. La firma no se manda ni se toca. En cuanto cambia lo escrito, la
+  conversación o el modo de la caja, desaparece; ya puesto, se puede volver atrás
+  mientras siga entero, aunque se escriba algo más alrededor. En una ventana de menos
+  de 820 px de alto o de 1280 de ancho el editor se esconde mientras hay una
+  respuesta por decidir, porque no entran los dos. Va en el idioma de la llamada, si
+  es la de esa conversación, o en el del chat; mientras no se sabe, no hay botón.
+- En una llamada la sección tiene además lo último que dijo el cliente, traducido, y
+  "¿Cómo lo digo?", que sirve también cuando los dos hablan el mismo idioma. Lo
+  escrito se guarda mientras dura la llamada. Va en el idioma del cliente (`speaks`),
+  que puede no ser el de las frases que se sugieren (`language`), y el agente lo
+  puede cambiar.
 
 ### Mapa de archivos (backend)
 
@@ -1766,13 +1790,18 @@ agente va recortado a 80 bytes.
 | `app/javascript/dashboard/helper/liveAssistSound.js` | El sonido, una vez entre todas las pestañas |
 | `app/javascript/dashboard/stores/liveAssist.js` | Lo que se sabe: quién mira, el chat, la llamada y los relojes |
 | `app/javascript/dashboard/stores/liveAssistAdvice.js` | Los consejos de los supervisores y lo que se está respondiendo |
-| `app/javascript/dashboard/composables/useLiveAssist.js` y `app/javascript/dashboard/composables/useLiveAssistAdvice.js` | Lo único que usan los componentes |
+| `app/javascript/dashboard/stores/liveAssistTranslation.js` | Las traducciones de lo que escribe y dice el cliente: qué falta, cuándo se pide y cuándo se deja |
+| `app/javascript/dashboard/stores/liveAssistClear.js` | Lo que se pidió dejar claro, en la caja de respuesta y en la llamada |
+| `app/javascript/dashboard/composables/useLiveAssist*.js` | Lo único que usan los componentes |
+| `app/javascript/dashboard/composables/useMessagesBottom.js` | Que el último mensaje siga a la vista cuando algo crece debajo o adentro |
 | `app/javascript/dashboard/components/liveAssist/LiveAssistSession.vue` | Pregunta, avisa y dice si las llamadas se escuchan |
 | `app/javascript/dashboard/components/liveAssist/` | El resto es lo que se ve: la fila, la sección, el reloj de la lista, el botón y los diálogos |
 | `app/javascript/dashboard/composables/useUISettings.js` | La sección, primera en el orden de la columna |
-| `app/javascript/dashboard/constants/localStorage.js` | El sonido y la bienvenida, por navegador |
+| `app/javascript/dashboard/constants/localStorage.js` | El sonido, la bienvenida y la traducción apagada, por navegador |
 | `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta la sesión y el diálogo de los consejos |
 | `app/javascript/dashboard/components/widgets/conversation/MessagesView.vue` | Monta la fila sobre la caja de respuesta |
+| `app/javascript/dashboard/components-next/message/bubbles/Text/Index.vue` | Monta la traducción en la burbuja del cliente |
+| `app/javascript/dashboard/components/widgets/conversation/ReplyBox.vue` y `app/javascript/dashboard/components/widgets/WootWriter/ReplyBottomPanel.vue` | "Dejarlo claro": lo que se ve sobre el editor, y el botón |
 | `app/javascript/dashboard/routes/dashboard/conversation/ContactPanel.vue` | Monta la sección en la columna del contacto |
 | `app/javascript/dashboard/components/widgets/conversation/ConversationCard.vue` y `app/javascript/dashboard/components-next/Conversation/ConversationCard/ConversationCardExpanded.vue` | El reloj en la lista, angosta y ancha |
 | `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Monta el botón del menú |

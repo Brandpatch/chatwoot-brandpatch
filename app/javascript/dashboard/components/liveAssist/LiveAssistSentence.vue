@@ -13,22 +13,27 @@ const props = defineProps({
   text: { type: Object, required: true },
 });
 
-const { t, locale } = useI18n();
-const { copy, sentence } = useLiveAssist();
+const { t } = useI18n();
+const { copy, own, sentence, meaning } = useLiveAssist();
 
 const isCall = computed(() => props.view.kind === 'call');
 const say = computed(() => sentence(props.view, props.text));
 
-// Said only when it is not the language of the agent.
-const language = computed(() => {
+// Said only when it is not the language of the agent, with what it means.
+const note = computed(() => {
   const names = {
     es: t('LIVE_ASSIST.IN_LANGUAGE.ES'),
     en: t('LIVE_ASSIST.IN_LANGUAGE.EN'),
     pt: t('LIVE_ASSIST.IN_LANGUAGE.PT'),
   };
-  return locale.value.startsWith(props.view.language)
-    ? ''
-    : names[props.view.language];
+  const { language } = props.view;
+  const text = meaning(props.view, props.text);
+  return [
+    language !== own.value && names[language],
+    text && t('LIVE_ASSIST.MEANS', { text }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 });
 
 const isCopied = ref(false);
@@ -56,11 +61,12 @@ const copySentence = async () => {
     >
       {{ say }}
       <span
-        v-if="language"
+        v-if="note"
+        data-test-id="live-assist-sentence-note"
         class="block text-xs text-n-slate-11"
-        :lang="locale"
+        :lang="own"
       >
-        {{ language }}
+        {{ note }}
       </span>
     </p>
     <!-- The blue one is over the reply box: only one thing comes next. -->

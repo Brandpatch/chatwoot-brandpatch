@@ -1079,6 +1079,14 @@ describe('stripUnsupportedFormatting', () => {
       expect(stripUnsupportedFormatting(content, emptySchema)).toBe(expected);
     });
 
+    it('writes an address that the editor made a link of only once', () => {
+      const content =
+        'Write to [ana_b@example.com](mailto:ana_b@example.com) or [us](mailto:us@example.com)';
+      expect(stripUnsupportedFormatting(content, emptySchema)).toBe(
+        'Write to ana_b@example.com or us: mailto:us@example.com'
+      );
+    });
+
     it('converts email autolinks to plain text', () => {
       const content = 'Reach us at <admin@chatwoot.com> for help';
       const expected = 'Reach us at admin@chatwoot.com for help';
