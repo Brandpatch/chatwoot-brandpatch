@@ -17,7 +17,7 @@ const LONGEST_ANSWER = 200;
 
 const { t } = useI18n();
 const { resolvedLocale } = useLocale();
-const { goTo, words } = useLiveAssist();
+const { goTo, uncoverReply, words } = useLiveAssist();
 const { isWriting, writtenOf, write, save, close } = useLiveAssistAdvice();
 
 const textId = useId();
@@ -63,6 +63,7 @@ const startReply = async () => {
 
 const goToConversation = () => {
   close();
+  uncoverReply();
   goTo(props.advice.conversation);
 };
 </script>
@@ -88,8 +89,8 @@ const goToConversation = () => {
         class="flex-shrink-0"
         :label="
           advice.kind === 'call'
-            ? t('LIVE_ASSIST.ADVICE.OPEN_CALL')
-            : t('LIVE_ASSIST.ADVICE.OPEN_CHAT')
+            ? t('LIVE_ASSIST.ADVICE.OPEN_CALL', { id: advice.conversation })
+            : t('LIVE_ASSIST.ADVICE.OPEN_CHAT', { id: advice.conversation })
         "
         :aria-describedby="textId"
         @click="goToConversation"

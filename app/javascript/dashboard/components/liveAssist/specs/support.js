@@ -124,6 +124,7 @@ export const makeAssist = () => {
     copy: vi.fn(async () => true),
     openSection: vi.fn(),
     goTo: vi.fn(),
+    uncoverReply: vi.fn(),
     toggleMute: vi.fn(),
     welcome: vi.fn(),
     loadRules: vi.fn(),

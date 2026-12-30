@@ -260,10 +260,11 @@ describe('the advice of the supervisors', () => {
       );
       const link = one => one.find(byTestId('advice-conversation'));
       expect(link(list()[1]).exists()).toBe(false);
-      expect(link(list()[0]).text()).toBe('Open call');
+      expect(link(list()[0]).text()).toBe('Open call #50');
 
       await press(link(list()[0]));
       expect(assist.goTo).toHaveBeenCalledWith(50);
+      expect(assist.uncoverReply).toHaveBeenCalled();
       expect(store.isOpen).toBe(false);
     });
   });
