@@ -10,7 +10,7 @@ import Dialog from 'dashboard/components-next/dialog/Dialog.vue';
 import LiveAssistAdviceItem from './LiveAssistAdviceItem.vue';
 
 const { t } = useI18n();
-const { items, isOpen, close, isWriting } = useLiveAssistAdvice();
+const { items, isOpen, close } = useLiveAssistAdvice();
 
 const dialog = useTemplateRef('dialog');
 const list = useTemplateRef('list');
@@ -47,8 +47,9 @@ watch(
   { flush: 'post' }
 );
 
+// An answer takes one more line, and what is below moves.
 const ignoreIfJustMoved = useJustMoved(() =>
-  shown.value.map(advice => [advice.id, isWriting(advice)])
+  shown.value.map(({ id, answer }) => [id, answer])
 );
 </script>
 

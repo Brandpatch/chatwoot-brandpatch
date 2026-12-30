@@ -155,6 +155,7 @@
       "OPEN_CHAT": "Abrir chat #{id}",
       "OPEN_CALL": "Abrir llamada #{id}",
       "ANSWER": "Responder (opcional)",
+      "LONGEST": "Máximo {count} caracteres",
       "GOT_IT": "Entendido",
       "SEND": "Enviar",
       "ANSWER_SENT": "Respuesta enviada",

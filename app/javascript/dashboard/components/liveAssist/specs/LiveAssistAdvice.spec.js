@@ -177,6 +177,19 @@ describe('the advice of the supervisors', () => {
       expect(two.text()).toContain('You answered: No');
     });
 
+    it('takes the next one right away, but not twice the same', async () => {
+      answers();
+      await open(makeAdvice('one'), makeAdvice('two'));
+      const [one, two] = list();
+      await save(one).trigger('click');
+      await flushPromises();
+      await reply(one).trigger('click');
+      expect(line(one).exists()).toBe(false);
+
+      await save(two).trigger('click');
+      expect(LiveAssistAPI.saveAdvice).toHaveBeenLastCalledWith({ id: 'two' });
+    });
+
     it('sends once however many times it is pressed', async () => {
       await open(makeAdvice('one'), makeAdvice('two'));
       let release;
@@ -185,7 +198,19 @@ describe('the advice of the supervisors', () => {
           release = () => reject(Object.assign(new Error(), { status: 404 }));
         })
       );
+      await line(list()[0]).setValue('Yes');
       await save(list()[0]).trigger('click');
+      await save(list()[0]).trigger('click');
+      expect(LiveAssistAPI.saveAdvice).toHaveBeenCalledOnce();
+
+      // Closed and open again, it is still on its way.
+      store.isOpen = false;
+      await flushPromises();
+      store.isOpen = true;
+      await flushPromises();
+      vi.advanceTimersByTime(500);
+      expect(line(list()[0]).element.readOnly).toBe(true);
+      expect(save(list()[0]).attributes('aria-disabled')).toBe('true');
       await save(list()[0]).trigger('click');
       expect(LiveAssistAPI.saveAdvice).toHaveBeenCalledOnce();
 
@@ -229,6 +254,16 @@ describe('the advice of the supervisors', () => {
       expect(line(list()[0]).element.value).toBe('Half an ans');
     });
 
+    it('says how much fits', async () => {
+      await open(makeAdvice('one'));
+      const [one] = list();
+      expect(line(one).attributes('maxlength')).toBe('200');
+      await line(one).setValue('a'.repeat(199));
+      expect(one.text()).not.toContain('200 characters');
+      await line(one).setValue('a'.repeat(200));
+      expect(one.text()).toContain('200 characters at most');
+    });
+
     it('says that it was not saved, and keeps the text', async () => {
       LiveAssistAPI.saveAdvice.mockRejectedValue(new Error('Network'));
       await open(makeAdvice('one'));
@@ -236,6 +271,10 @@ describe('the advice of the supervisors', () => {
       await press(save(list()[0]));
       expect(useAlert).toHaveBeenCalledWith("Couldn't save it. Try again.");
       expect(line(list()[0]).element.value).toBe('Yes');
+
+      answers();
+      await press(save(list()[0]));
+      expect(list()[0].text()).toContain('You answered: Yes');
     });
 
     it('says that one was withdrawn, and closes without any left', async () => {

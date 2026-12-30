@@ -61,6 +61,7 @@ export function useLiveAssistAdvice() {
       advice.isOpen = false;
     },
     isWriting,
+    isSaving: ({ id }) => !!advice.saving[id],
     writtenOf,
     write,
     save,

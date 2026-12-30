@@ -84,6 +84,21 @@ describe('liveAssistAdvice store', () => {
     expect(store.drafts).toEqual({ new: 'Yes' });
   });
 
+  it('does not take half an answer for one that is saved', async () => {
+    LiveAssistAPI.saveAdvice.mockResolvedValueOnce(null);
+    await expect(store.save('new')).rejects.toThrow();
+    expect(ids(store.items)).toEqual(['new', 'old']);
+  });
+
+  it('knows which one is on its way', async () => {
+    const save = hold('saveAdvice');
+    const saving = store.save('new');
+    expect(store.saving).toEqual({ new: true });
+    save(adviceOf('new', { readAt: 5 }));
+    await saving;
+    expect(store.saving).toEqual({});
+  });
+
   it('drops one that was withdrawn', async () => {
     store.drafts = { new: 'Yes' };
     LiveAssistAPI.saveAdvice.mockRejectedValueOnce({ status: 404 });

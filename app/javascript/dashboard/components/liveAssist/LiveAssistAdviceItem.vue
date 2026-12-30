@@ -1,8 +1,9 @@
 <script setup>
 // [brandpatch] One advice of a supervisor, with one line to answer and one button:
 // «Got it», or «Send» as soon as something is written.
-import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, useId, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
 import { useLocale } from 'shared/composables/useLocale';
@@ -18,7 +19,8 @@ const LONGEST_ANSWER = 200;
 const { t } = useI18n();
 const { resolvedLocale } = useLocale();
 const { goTo, uncoverReply, words } = useLiveAssist();
-const { isWriting, writtenOf, write, save, close } = useLiveAssistAdvice();
+const { isWriting, isSaving, writtenOf, write, save, close } =
+  useLiveAssistAdvice();
 
 const textId = useId();
 const line = useTemplateRef('line');
@@ -30,6 +32,12 @@ const written = computed({
   set: text => write(props.advice, text),
 });
 const answer = computed(() => written.value.trim());
+// A text that is pasted is cut there, and nothing else says it.
+const limit = computed(() =>
+  written.value.length < LONGEST_ANSWER
+    ? ''
+    : t('LIVE_ASSIST.ADVICE.LONGEST', { count: LONGEST_ANSWER })
+);
 
 const when = computed(() =>
   new Intl.DateTimeFormat(resolvedLocale.value, {
@@ -40,12 +48,9 @@ const when = computed(() =>
   }).format(props.advice.at)
 );
 
-const isSaving = ref(false);
 const press = async () => {
-  if (isSaving.value) return;
-  isSaving.value = true;
+  if (isSaving(props.advice)) return;
   await save(props.advice, answer.value);
-  isSaving.value = false;
   await nextTick();
   // The button may have gone with the line, and the focus with it to nowhere.
   if (document.activeElement === document.body) reply.value?.$el.focus();
@@ -66,12 +71,16 @@ const goToConversation = () => {
   uncoverReply();
   goTo(props.advice.conversation);
 };
+
+// The focus goes from «Got it» to «Answer», and a second Enter is not for it.
+const ignoreIfJustMoved = useJustMoved(() => isWriting(props.advice));
 </script>
 
 <template>
   <li
     data-test-id="live-assist-advice"
     class="flex flex-col gap-1.5 py-4 text-sm first:pt-0 last:pb-1"
+    @click.capture="ignoreIfJustMoved"
   >
     <div class="flex items-baseline justify-between gap-3">
       <p class="flex flex-wrap min-w-0 mb-0 gap-x-2 text-n-slate-11">
@@ -119,7 +128,7 @@ const goToConversation = () => {
           type="text"
           class="flex-1 h-8 min-w-0 px-3 py-0 !mb-0 text-sm border-0 rounded-lg reset-base basis-48 outline outline-1 -outline-offset-1 outline-n-weak hover:outline-n-slate-6 focus:outline-n-brand bg-n-alpha-black2 text-n-slate-12 placeholder:text-n-slate-10"
           :maxlength="LONGEST_ANSWER"
-          :readonly="isSaving"
+          :readonly="isSaving(advice)"
           :placeholder="t('LIVE_ASSIST.ADVICE.ANSWER')"
           :aria-label="t('LIVE_ASSIST.ADVICE.ANSWER')"
           :aria-describedby="textId"
@@ -129,7 +138,7 @@ const goToConversation = () => {
           data-test-id="live-assist-advice-save"
           type="button"
           sm
-          class="flex-shrink-0 min-w-24"
+          class="flex-shrink-0 min-w-24 aria-disabled:opacity-50"
           :label="
             isNew && !answer
               ? t('LIVE_ASSIST.ADVICE.GOT_IT')
@@ -137,9 +146,16 @@ const goToConversation = () => {
           "
           :aria-describedby="textId"
           :disabled="!isNew && !answer"
-          :aria-disabled="isSaving"
+          :aria-disabled="isSaving(advice)"
           @click="press"
         />
+        <!-- There before it says something, or it would not be read out. -->
+        <p
+          role="status"
+          class="w-full mb-0 text-xs text-n-slate-11 empty:sr-only"
+        >
+          {{ limit }}
+        </p>
       </template>
       <Button
         v-else

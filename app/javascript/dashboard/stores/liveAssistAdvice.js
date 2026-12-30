@@ -6,6 +6,8 @@ const nothingKnown = () => ({
   items: [],
   // What the agent has written and not sent, by advice.
   drafts: {},
+  // The ones on their way, also while the dialog is closed and open again.
+  saving: {},
   isOpen: false,
 });
 
@@ -40,7 +42,7 @@ export const useLiveAssistAdviceStore = defineStore('liveAssistAdvice', {
 
     // Without an answer it is only read.
     async save(id, answer) {
-      this.changes += 1;
+      this.saving[id] = true;
       try {
         const saved = whole(
           await LiveAssistAPI.saveAdvice({ id, ...(answer && { answer }) })
@@ -56,6 +58,7 @@ export const useLiveAssistAdviceStore = defineStore('liveAssistAdvice', {
         throw error;
       } finally {
         this.changes += 1;
+        delete this.saving[id];
       }
     },
 

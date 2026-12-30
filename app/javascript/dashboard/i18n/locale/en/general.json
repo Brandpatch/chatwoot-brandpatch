@@ -155,6 +155,7 @@
       "OPEN_CHAT": "Open chat #{id}",
       "OPEN_CALL": "Open call #{id}",
       "ANSWER": "Answer (optional)",
+      "LONGEST": "{count} characters at most",
       "GOT_IT": "Got it",
       "SEND": "Send",
       "ANSWER_SENT": "Answer sent",
