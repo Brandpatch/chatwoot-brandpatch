@@ -25,8 +25,9 @@ describe('the advice of the supervisors', () => {
   let store;
   let wrapper;
 
-  const show = component => {
+  const show = (component, props = {}) => {
     wrapper = mount(component, {
+      props,
       attachTo: document.body,
       global: { stubs },
     });
@@ -84,6 +85,22 @@ describe('the advice of the supervisors', () => {
       expect(await isSaid(clock('running'))).toBe(true);
       expect(await isSaid(call(false))).toBe(false);
       expect(await isSaid(call(true))).toBe(false);
+    });
+
+    it('leaves its room empty meanwhile where it is asked to', async () => {
+      const isInvisible = () => wrapper.find('.invisible').exists();
+      store.items = [makeAdvice('one')];
+      show(LiveAssistAdviceNotice, { keepsPlace: true });
+      expect(isInvisible()).toBe(false);
+
+      assist.clocks.value = [{ state: 'soon' }];
+      await flushPromises();
+      expect(isInvisible()).toBe(true);
+      expect(wrapper.text()).toContain('1 new piece of advice from Marta');
+
+      store.items = [];
+      await flushPromises();
+      expect(wrapper.text()).toBe('');
     });
 
     it('does not open for a click that was for what was there before', async () => {
@@ -252,6 +269,29 @@ describe('the advice of the supervisors', () => {
       store.isOpen = true;
       await flushPromises();
       expect(line(list()[0]).element.value).toBe('Half an ans');
+    });
+
+    it('goes out of the way of a call, and so does the keyboard', async () => {
+      const calls = useCallsStore();
+      calls.calls = [{ callSid: 'CA1', isActive: true }];
+      await open(makeAdvice('one'));
+      await line(list()[0]).setValue('Half an ans');
+      calls.calls = [];
+      await flushPromises();
+      expect(store.isOpen).toBe(true);
+
+      // The browser gives the focus back to the button that opened it.
+      const opener = document.createElement('button');
+      document.body.append(opener);
+      vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(() =>
+        opener.focus()
+      );
+      calls.addCall({ callSid: 'CA2' });
+      await flushPromises();
+      expect(store.isOpen).toBe(false);
+      expect(store.drafts).toEqual({ one: 'Half an ans' });
+      expect(document.activeElement).toBe(document.body);
+      opener.remove();
     });
 
     it('says how much fits', async () => {

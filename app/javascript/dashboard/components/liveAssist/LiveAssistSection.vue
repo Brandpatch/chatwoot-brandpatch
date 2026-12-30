@@ -188,7 +188,6 @@ const whyNothing = computed(
       >
         {{ whyNothing }}
       </p>
-      <LiveAssistAdviceNotice />
       <div
         class="flex flex-wrap items-center pt-2 -mx-2 border-t border-n-weak"
       >
@@ -231,6 +230,8 @@ const whyNothing = computed(
           @click="toggleMute"
         />
       </div>
+      <!-- The last one, or the buttons would move with it. -->
+      <LiveAssistAdviceNotice keeps-place />
       <LiveAssistRulesDialog ref="rulesDialog" />
       <LiveAssistTeamDialog v-if="isAdmin" ref="teamDialog" />
     </div>

@@ -1720,7 +1720,10 @@ agente va recortado a 80 bytes.
 - **Los consejos son lo que un supervisor le escribe al agente** sobre un chat o
   una llamada. Una línea en la sección y en el menú dice que hay uno nuevo, pero
   nunca durante una llamada ni con un cliente que espera demasiado, y no suena.
-  "Leer" y "Consejos" abren el mismo diálogo desde cualquier pantalla.
+  En la sección va debajo de los botones y mientras tanto deja su hueco, para no
+  mover nada de lo que el agente está por pulsar.
+- "Leer" y "Consejos" abren el mismo diálogo desde cualquier pantalla. Si entra una
+  llamada se cierra solo, porque taparía el botón de contestar.
 - Los consejos se piden cada 2 minutos y solo con la pestaña a la vista, aparte de
   la pregunta de siempre. Si fallan, o el asistente es de antes de que existieran,
   no se ve nada y se vuelve a pedir en el turno siguiente.

@@ -6,11 +6,13 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
+import { useCallsStore } from 'dashboard/stores/calls';
 import Dialog from 'dashboard/components-next/dialog/Dialog.vue';
 import LiveAssistAdviceItem from './LiveAssistAdviceItem.vue';
 
 const { t } = useI18n();
 const { items, isOpen, close } = useLiveAssistAdvice();
+const callsStore = useCallsStore();
 
 const dialog = useTemplateRef('dialog');
 const list = useTemplateRef('list');
@@ -45,6 +47,18 @@ watch(
     else if (document.activeElement === document.body) list.value.focus();
   },
   { flush: 'post' }
+);
+
+// It would be over the button that answers the call. What is written is kept.
+watch(
+  () => callsStore.calls.length,
+  async (count, before) => {
+    if (count <= before || !isOpen.value) return;
+    close();
+    await nextTick();
+    // Whoever goes on typing would press the button that opened it.
+    document.activeElement.blur();
+  }
 );
 
 // An answer takes one more line, and what is below moves.

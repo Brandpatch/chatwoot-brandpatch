@@ -16,18 +16,20 @@ export function useLiveAssistAdvice() {
   const callsStore = useCallsStore();
   const advice = useLiveAssistAdviceStore();
 
-  // What says that there is something new, or nothing: it can wait, and a customer
-  // cannot.
-  const news = computed(() => {
-    const isBusy =
+  const isBusy = computed(
+    () =>
       callsStore.hasActiveCall ||
       callsStore.hasIncomingCall ||
-      !!urgentOf(clocks.value).state;
+      !!urgentOf(clocks.value).state
+  );
+  const whatIsNew = computed(() => {
     const count = advice.unread.length;
-    if (isBusy || !count) return '';
+    if (!count) return '';
     const { by: name } = advice.unread[0];
     return t('LIVE_ASSIST.ADVICE.NEW', { count, name }, count);
   });
+  // It can wait, and a customer cannot.
+  const news = computed(() => (isBusy.value ? '' : whatIsNew.value));
 
   // One that is read has a line to answer only when it is asked for.
   const isWriting = ({ id, readAt }) =>
@@ -52,6 +54,7 @@ export function useLiveAssistAdvice() {
 
   return {
     items: computed(() => advice.items),
+    whatIsNew,
     news,
     isOpen: computed(() => advice.isOpen),
     open: () => {

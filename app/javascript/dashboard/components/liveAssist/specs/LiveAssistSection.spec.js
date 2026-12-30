@@ -346,6 +346,25 @@ describe('LiveAssistSection', () => {
     expect(advice.isOpen).toBe(true);
   });
 
+  it('does not move the buttons when a customer goes before the advice', async () => {
+    useLiveAssistAdviceStore().items = [makeAdvice('one')];
+    show(makeView());
+    const buttons = () =>
+      ['rules', 'advice-all', 'mute', 'advice-read'].map(id =>
+        wrapper
+          .findAll('button')
+          .findIndex(
+            one => one.attributes('data-test-id') === `live-assist-${id}`
+          )
+      );
+    const before = buttons();
+    expect(before).toEqual([...before].sort((one, other) => one - other));
+
+    assist.clocks.value = [{ id: 1, conversationId: 43, state: 'soon' }];
+    await flushPromises();
+    expect(buttons()).toEqual(before);
+  });
+
   it('keeps the focus when the line that opened the advice goes away', async () => {
     const advice = useLiveAssistAdviceStore();
     advice.items = [makeAdvice('one')];

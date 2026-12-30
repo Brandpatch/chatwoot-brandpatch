@@ -149,7 +149,7 @@
     "ADVICE": {
       "TITLE": "Consejos",
       "OWN": "Consejos de tus supervisores",
-      "NEW": "Tienes 1 consejo nuevo de {name} | Tienes {count} consejos nuevos",
+      "NEW": "1 consejo nuevo de {name} | {count} consejos nuevos",
       "READ": "Leer",
       "ABOUT": "Sobre: {about}",
       "OPEN_CHAT": "Abrir chat #{id}",
