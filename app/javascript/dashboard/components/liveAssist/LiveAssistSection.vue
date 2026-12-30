@@ -4,6 +4,7 @@
 import { computed, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
+import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
 import { useLiveAssistClock } from 'dashboard/composables/useLiveAssistClock';
 import { useUISettings } from 'dashboard/composables/useUISettings';
 import { isMine } from 'dashboard/helper/liveAssist';
@@ -11,6 +12,7 @@ import { checksOf, CLOCK_LOOKS, isOver } from 'dashboard/helper/liveAssistView';
 import AccordionItem from 'dashboard/components/Accordion/AccordionItem.vue';
 import Button from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
+import LiveAssistAdviceNotice from './LiveAssistAdviceNotice.vue';
 import LiveAssistHelp from './LiveAssistHelp.vue';
 import LiveAssistRulesDialog from './LiveAssistRulesDialog.vue';
 import LiveAssistStartClock from './LiveAssistStartClock.vue';
@@ -31,6 +33,11 @@ const {
   isWelcomed,
   welcome,
 } = useLiveAssist();
+const {
+  items: advice,
+  isOpen: isAdviceOpen,
+  open: openAdvice,
+} = useLiveAssistAdvice();
 const { uiSettings, updateUISettings } = useUISettings();
 
 const rulesDialog = useTemplateRef('rulesDialog');
@@ -61,6 +68,16 @@ watch(
   () => {
     if (hadFocus && document.activeElement === document.body) {
       body.value.focus({ preventScroll: true });
+    }
+  },
+  { flush: 'post' }
+);
+// So does the line that opened the advice, once all of it is read.
+watch(
+  isAdviceOpen,
+  isShown => {
+    if (!isShown && document.activeElement === document.body) {
+      body.value?.focus({ preventScroll: true });
     }
   },
   { flush: 'post' }
@@ -193,6 +210,15 @@ const whyNothing = computed(
           @click="teamDialog.open()"
         />
         <Button
+          v-if="advice.length"
+          data-test-id="live-assist-advice-all"
+          ghost
+          slate
+          xs
+          :label="t('LIVE_ASSIST.ADVICE.TITLE')"
+          @click="openAdvice"
+        />
+        <Button
           v-tooltip.left="muteLabel"
           data-test-id="live-assist-mute"
           ghost
@@ -204,6 +230,8 @@ const whyNothing = computed(
           @click="toggleMute"
         />
       </div>
+      <!-- The last one, or the buttons would move with it. -->
+      <LiveAssistAdviceNotice keeps-place />
       <LiveAssistRulesDialog ref="rulesDialog" />
       <LiveAssistTeamDialog v-if="isAdmin" ref="teamDialog" />
     </div>

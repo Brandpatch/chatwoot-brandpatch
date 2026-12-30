@@ -1,6 +1,7 @@
 import { computed, h, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount } from '@vue/test-utils';
+import LiveAssistAdviceDialog from 'dashboard/components/liveAssist/LiveAssistAdviceDialog.vue';
 import LiveAssistSession from 'dashboard/components/liveAssist/LiveAssistSession.vue';
 import Dashboard from '../Dashboard.vue';
 
@@ -101,6 +102,7 @@ describe('Dashboard', () => {
           MobileSidebarLauncher: true,
           CopilotLauncher: true,
           CopilotContainer: true,
+          LiveAssistAdviceDialog: true,
           LiveAssistSession: true,
           FloatingCallWidget: true,
           AddAccountModal: true,
@@ -139,6 +141,7 @@ describe('Dashboard', () => {
       await mountDashboard();
 
       expect(wrapper.findComponent(LiveAssistSession).exists()).toBe(true);
+      expect(wrapper.findComponent(LiveAssistAdviceDialog).exists()).toBe(true);
     });
 
     it('marks the command bar as not paywalled', async () => {

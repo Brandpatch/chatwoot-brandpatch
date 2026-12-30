@@ -1687,8 +1687,8 @@ agente va recortado a 80 bytes.
 ### En la pantalla
 
 - **`LiveAssistSession.vue` es lo único que pregunta.** Se monta una vez en
-  `Dashboard.vue`, no dibuja nada y deja lo que sabe en el store. Los componentes
-  usan solo `useLiveAssist`.
+  `Dashboard.vue`, no dibuja nada y deja lo que sabe en los stores. Los
+  componentes usan solo `useLiveAssist` y `useLiveAssistAdvice`.
 - **Las credenciales del agente no salen de Chatwoot.** El token se le pide a
   Rails con axios; al asistente se le habla con `fetch` y solo con ese token,
   porque los encabezados de axios llevan la sesión.
@@ -1714,8 +1714,21 @@ agente va recortado a 80 bytes.
   queda como la dejó cada agente (`is_live_assist_<nombre>_open` en sus
   preferencias). Los datos del contacto tienen que seguir a la vista arriba.
 - El número del menú son clientes que esperan demasiado o a los que se les acaba el
-  tiempo, y nada más. En una ventana de menos de 768 px no están ni el menú ni la
-  lista: ahí lo dice la fila, con la misma lista de quién espera.
+  tiempo, y nada más. Un punto, sin número, es un consejo sin leer. En una ventana
+  de menos de 768 px no están ni el menú ni la lista: ahí lo dice la fila, con la
+  misma lista de quién espera.
+- **Los consejos son lo que un supervisor le escribe al agente** sobre un chat o
+  una llamada. Una línea en la sección y en el menú dice que hay uno nuevo, pero
+  nunca durante una llamada ni con un cliente que espera demasiado, y no suena.
+  En la sección va debajo de los botones y mientras tanto deja su hueco, para no
+  mover nada de lo que el agente está por pulsar.
+- "Leer" y "Consejos" abren el mismo diálogo desde cualquier pantalla. Si entra una
+  llamada se cierra solo, porque taparía el botón de contestar.
+- Los consejos se piden cada 2 minutos y solo con la pestaña a la vista, aparte de
+  la pregunta de siempre. Si fallan, o el asistente es de antes de que existieran,
+  no se ve nada y se vuelve a pedir en el turno siguiente.
+- Con el diálogo abierto la lista no cambia sola: lo que se lee queda en su lugar.
+  Lo que se escribió y no se envió se guarda hasta refrescar la página.
 - El reloj de la lista va al lado de la hora, no en la fila de etiquetas, para que
   ninguna tarjeta cambie de alto.
 - `is_live_assist_panel_open` es del panel anterior, que cerraba la columna del
@@ -1752,12 +1765,13 @@ agente va recortado a 80 bytes.
 | `app/javascript/dashboard/helper/liveAssist.js` | Qué se muestra y cuándo avisa: funciones puras |
 | `app/javascript/dashboard/helper/liveAssistSound.js` | El sonido, una vez entre todas las pestañas |
 | `app/javascript/dashboard/stores/liveAssist.js` | Lo que se sabe: quién mira, el chat, la llamada y los relojes |
-| `app/javascript/dashboard/composables/useLiveAssist.js` | Lo único que usan los componentes |
+| `app/javascript/dashboard/stores/liveAssistAdvice.js` | Los consejos de los supervisores y lo que se está respondiendo |
+| `app/javascript/dashboard/composables/useLiveAssist.js` y `app/javascript/dashboard/composables/useLiveAssistAdvice.js` | Lo único que usan los componentes |
 | `app/javascript/dashboard/components/liveAssist/LiveAssistSession.vue` | Pregunta, avisa y dice si las llamadas se escuchan |
 | `app/javascript/dashboard/components/liveAssist/` | El resto es lo que se ve: la fila, la sección, el reloj de la lista, el botón y los diálogos |
 | `app/javascript/dashboard/composables/useUISettings.js` | La sección, primera en el orden de la columna |
 | `app/javascript/dashboard/constants/localStorage.js` | El sonido y la bienvenida, por navegador |
-| `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta la sesión |
+| `app/javascript/dashboard/routes/dashboard/Dashboard.vue` | Monta la sesión y el diálogo de los consejos |
 | `app/javascript/dashboard/components/widgets/conversation/MessagesView.vue` | Monta la fila sobre la caja de respuesta |
 | `app/javascript/dashboard/routes/dashboard/conversation/ContactPanel.vue` | Monta la sección en la columna del contacto |
 | `app/javascript/dashboard/components/widgets/conversation/ConversationCard.vue` y `app/javascript/dashboard/components-next/Conversation/ConversationCard/ConversationCardExpanded.vue` | El reloj en la lista, angosta y ancha |

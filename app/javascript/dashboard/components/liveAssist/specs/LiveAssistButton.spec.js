@@ -1,6 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
 import LiveAssistButton from '../LiveAssistButton.vue';
-import { byTestId, makeAssist, makeCard, makeView, stubs } from './support';
+import {
+  byTestId,
+  makeAdvice,
+  makeAssist,
+  makeCard,
+  makeView,
+  stubs,
+} from './support';
 
 const state = vi.hoisted(() => ({}));
 vi.mock('dashboard/composables/useLiveAssist', () => ({
@@ -20,9 +29,11 @@ describe('LiveAssistButton', () => {
   };
   const button = () => wrapper.find(byTestId('toggle'));
   const badge = () => wrapper.find(byTestId('badge'));
+  const dot = () => wrapper.find(byTestId('dot'));
   const waiting = () => wrapper.findAll(byTestId('waiting'));
 
   beforeEach(() => {
+    setActivePinia(createPinia());
     assist = makeAssist();
     state.assist = assist;
   });
@@ -83,6 +94,39 @@ describe('LiveAssistButton', () => {
     await waiting()[1].trigger('click');
     expect(assist.goTo).toHaveBeenCalledWith(43);
     expect(waiting()).toHaveLength(0);
+  });
+
+  it('has a dot, and not a number, for a new advice', async () => {
+    const advice = useLiveAssistAdviceStore();
+    advice.items = [makeAdvice('one')];
+    show();
+    expect(dot().exists()).toBe(true);
+    expect(badge().exists()).toBe(false);
+    expect(button().attributes('title')).toBe(
+      'LIVE_ASSIST.TITLE · LIVE_ASSIST.ADVICE.NEW'
+    );
+
+    // The list opens in spite of the help of the open conversation.
+    button().element.focus();
+    await button().trigger('click');
+    expect(assist.openSection).not.toHaveBeenCalled();
+    wrapper.find(byTestId('advice-read')).element.focus();
+    await wrapper.find(byTestId('advice-read')).trigger('click');
+    expect(advice.isOpen).toBe(true);
+    expect(wrapper.find('[data-popover-content]').exists()).toBe(false);
+    expect(document.activeElement).toBe(button().element);
+  });
+
+  it('has only the number when somebody waits too long', () => {
+    useLiveAssistAdviceStore().items = [makeAdvice('one')];
+    assist.clocks.value = [{ id: 1, conversationId: 42, state: 'soon' }];
+    show();
+
+    expect(badge().text()).toBe('1');
+    expect(dot().exists()).toBe(false);
+    expect(button().attributes('title')).toBe(
+      'LIVE_ASSIST.TITLE · LIVE_ASSIST.SOON'
+    );
   });
 
   it('takes the keyboard to the list in a small window too', async () => {

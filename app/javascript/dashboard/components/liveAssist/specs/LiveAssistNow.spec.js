@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import { withFullI18n } from 'test-i18n';
 import { applyMark } from 'dashboard/helper/liveAssist';
 import LiveAssistNow from '../LiveAssistNow.vue';
@@ -35,6 +36,7 @@ describe('LiveAssistNow', () => {
   const button = id => wrapper.find(byTestId(id));
 
   beforeEach(() => {
+    setActivePinia(createPinia());
     assist = makeAssist();
     state.assist = assist;
   });

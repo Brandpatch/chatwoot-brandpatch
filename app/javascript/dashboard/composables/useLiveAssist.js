@@ -167,7 +167,7 @@ export function useLiveAssist() {
     return !!written.trim() && /\S$/.test(draft);
   };
 
-  // In a small window the column is over the reply box, where the text is now.
+  // In a small window the column is over the conversation and its reply box.
   const uncoverReply = () => {
     const isSmallScreen =
       window.innerWidth < wootConstants.SMALL_SCREEN_BREAKPOINT;
@@ -271,6 +271,7 @@ export function useLiveAssist() {
     copy,
     openSection,
     goTo,
+    uncoverReply,
     isMuted: computed(() => liveAssist.isMuted),
     toggleMute,
     isWelcomed: computed(() => liveAssist.isWelcomed),

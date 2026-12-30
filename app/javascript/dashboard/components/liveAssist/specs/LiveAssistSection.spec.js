@@ -1,9 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import { withFullI18n } from 'test-i18n';
 import { applyMark } from 'dashboard/helper/liveAssist';
+import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
 import LiveAssistSection from '../LiveAssistSection.vue';
 import {
   byTestId,
+  makeAdvice,
   makeAssist,
   makeCard,
   makeCheck,
@@ -60,6 +63,7 @@ describe('LiveAssistSection', () => {
 
   beforeEach(async () => {
     const { ref } = await import('vue');
+    setActivePinia(createPinia());
     assist = makeAssist();
     state.assist = assist;
     state.uiSettings = ref({});
@@ -328,6 +332,55 @@ describe('LiveAssistSection', () => {
     await wrapper.vm.$nextTick();
     expect(find('clock').exists()).toBe(true);
     expect(find('dismiss').exists()).toBe(false);
+  });
+
+  it('has the advice of the supervisors only when there is any', async () => {
+    const advice = useLiveAssistAdviceStore();
+    show(makeView());
+    expect(find('advice-all').exists()).toBe(false);
+
+    advice.items = [makeAdvice('one', { readAt: 1 })];
+    await flushPromises();
+    expect(find('advice-read').exists()).toBe(false);
+    await find('advice-all').trigger('click');
+    expect(advice.isOpen).toBe(true);
+  });
+
+  it('does not move the buttons when a customer goes before the advice', async () => {
+    useLiveAssistAdviceStore().items = [makeAdvice('one')];
+    show(makeView());
+    const buttons = () =>
+      ['rules', 'advice-all', 'mute', 'advice-read'].map(id =>
+        wrapper
+          .findAll('button')
+          .findIndex(
+            one => one.attributes('data-test-id') === `live-assist-${id}`
+          )
+      );
+    const before = buttons();
+    expect(before).toEqual([...before].sort((one, other) => one - other));
+
+    assist.clocks.value = [{ id: 1, conversationId: 43, state: 'soon' }];
+    await flushPromises();
+    expect(buttons()).toEqual(before);
+  });
+
+  it('keeps the focus when the line that opened the advice goes away', async () => {
+    const advice = useLiveAssistAdviceStore();
+    advice.items = [makeAdvice('one')];
+    show(makeView());
+    find('advice-read').element.focus();
+    await find('advice-read').trigger('click');
+
+    advice.items = [makeAdvice('one', { readAt: 1 })];
+    advice.isOpen = false;
+    await flushPromises();
+    expect(find('advice-read').exists()).toBe(false);
+    expect(
+      wrapper
+        .find('[data-live-assist-section]')
+        .element.contains(document.activeElement)
+    ).toBe(true);
   });
 
   it('gives the team only to administrators', async () => {

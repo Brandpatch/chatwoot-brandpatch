@@ -54,6 +54,14 @@ class LiveAssistAPI extends ApiClient {
     return this.ask('team', { body: change });
   }
 
+  advice() {
+    return this.ask('advice');
+  }
+
+  saveAdvice(change) {
+    return this.ask('advice', { body: change });
+  }
+
   async ask(path, { body, signal = AbortSignal.timeout(ANSWER_LIMIT) } = {}) {
     const { access } = this;
     const response = await fetch(new URL(`api/${path}`, access.url), {
