@@ -18,8 +18,10 @@ entorno puede desplegar. El host también toma un bloqueo exclusivo.
   `backend` con `zone upstreams 64K;`, `server 127.0.0.1:3000;` y
   `keepalive 32;`. Reservar 3001 en loopback. El primer cambio es automático.
   Todos los clientes deben usar el dominio HTTPS.
-- Se reutilizan los secretos por entorno `AWS_HOST`, `AWS_SSH_KEY` y
-  `GHCR_DEPLOY_TOKEN`. Para rotar la clave pública SSH del servidor,
+- Se reutilizan los secretos por entorno `AWS_HOST` y `AWS_SSH_KEY`. La
+  imagen se descarga con el token temporal de la propia ejecución (solo
+  lectura), que no depende de la cuenta de ninguna persona.
+  Para rotar la clave pública SSH del servidor,
   verificar su huella ED25519 por un canal independiente y actualizar
   `send.sh`. Una discrepancia detiene la entrega antes de enviar archivos.
 - Revisar la compatibilidad del esquema y de las colas con ambas versiones.
