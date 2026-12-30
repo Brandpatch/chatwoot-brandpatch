@@ -2,12 +2,12 @@
 // [brandpatch] The one thing to do now with the customer, and the clock of what
 // they were told to wait: a row over the reply box. During a call the sentence is
 // read aloud, and on the other screens it is a card in the widget of the call.
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useElementSize } from '@vueuse/core';
 import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistClock } from 'dashboard/composables/useLiveAssistClock';
+import { useUnderMessages } from 'dashboard/composables/useMessagesBottom';
 import { isHelped, urgentOf } from 'dashboard/helper/liveAssist';
 import { CLOCK_LOOKS, isOver } from 'dashboard/helper/liveAssistView';
 import Button from 'dashboard/components-next/button/Button.vue';
@@ -29,8 +29,10 @@ const {
   callView,
   clocks,
   openConversationId,
+  own,
   words,
   sentence,
+  meaning,
   mark,
   openSection,
 } = useLiveAssist();
@@ -98,6 +100,10 @@ const say = computed(() => {
   if (isMoreTime && (isCall.value || clock.value.advice)) return '';
   return sentence(view.value, task.value.say);
 });
+const means = computed(() => {
+  const text = say.value && meaning(view.value, task.value.say);
+  return text && t('LIVE_ASSIST.MEANS', { text });
+});
 const advice = computed(() =>
   isUrgent.value && clock.value.advice ? words(clock.value.advice) : ''
 );
@@ -146,18 +152,7 @@ const surface = computed(() => {
   ];
 });
 
-// The messages lose at the bottom the room that this row takes. Whoever was
-// reading the last one goes on reading it.
-const { height } = useElementSize(row, undefined, {
-  box: 'border-box',
-});
-watch(height, (now, before) => {
-  const messages = document.querySelector('.conversation-panel');
-  if (props.inWidget || !messages) return;
-  const below =
-    messages.scrollHeight - messages.clientHeight - messages.scrollTop;
-  if (below <= now - before + 1) messages.scrollTop += below;
-});
+if (!props.inWidget) useUnderMessages(row);
 </script>
 
 <template>
@@ -217,19 +212,32 @@ watch(height, (now, before) => {
           />
         </span>
       </div>
-      <!-- What is read aloud has to be in sight, and whole. -->
-      <p
+      <!-- What is read aloud has to be in sight, and whole. In a chat, what it
+      means goes first: it is what the agent can read. -->
+      <div
         v-if="say || advice"
-        data-test-id="live-assist-now-say"
-        class="flex-1 min-w-0 mb-0 text-sm text-n-slate-11 basis-48 ps-6"
-        :class="{
-          'line-clamp-2 [@media(max-height:599px)]:hidden': !isCall,
-        }"
-        :lang="say ? view.language : undefined"
-        :title="say || advice"
+        class="flex-1 min-w-0 basis-48 ps-6"
+        :class="{ '[@media(max-height:599px)]:hidden': !isCall }"
+        :title="[say || advice, means].filter(Boolean).join('\n')"
       >
-        {{ say || advice }}
-      </p>
+        <p
+          data-test-id="live-assist-now-say"
+          class="mb-0 text-sm text-n-slate-11"
+          :class="!isCall && (means ? 'line-clamp-1' : 'line-clamp-2')"
+          :lang="say ? view.language : undefined"
+        >
+          {{ say || advice }}
+        </p>
+        <p
+          v-if="means"
+          data-test-id="live-assist-now-means"
+          class="mb-0 text-xs text-n-slate-11"
+          :class="{ 'line-clamp-2': !isCall }"
+          :lang="own"
+        >
+          {{ means }}
+        </p>
+      </div>
       <div v-if="hasHelp" class="flex items-center flex-shrink-0 gap-2 ms-auto">
         <Button
           v-if="task?.mark && say && !isCall"

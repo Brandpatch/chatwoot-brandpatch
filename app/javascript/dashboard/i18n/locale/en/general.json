@@ -57,6 +57,35 @@
       "EN": "In English",
       "PT": "In Portuguese"
     },
+    "MEANS": "It means: {text}",
+    "TRANSLATION": {
+      "SWITCH": "Translate what the customer writes",
+      "SAID": "The customer said"
+    },
+    "CLEAR": {
+      "BUTTON": "Make it clear",
+      "ASKING": "One moment…",
+      "RESULT": {
+        "ES": "This is what they get, in Spanish:",
+        "EN": "This is what they get, in English:",
+        "PT": "This is what they get, in Portuguese:"
+      },
+      "MEANS": "It means:",
+      "PUT": "Use this",
+      "KEEP": "Keep mine",
+      "BACK": "Go back to mine",
+      "LANGUAGE": "Language of the message",
+      "LANGUAGES": {
+        "ES": "Spanish",
+        "EN": "English",
+        "PT": "Portuguese"
+      },
+      "UNCLEAR": "It could not be made clear without changing a fact. Write it shorter and try again.",
+      "TOO_MANY": "You asked many times in a row. Wait a few seconds and try again.",
+      "FAILED": "It did not work. Try again.",
+      "HOW": "How do I say it?",
+      "HOW_HELP": "Write what you want to say"
+    },
     "STEPS": {
       "THEY_WROTE": "They wrote:",
       "THEY_SAID": "They said:",

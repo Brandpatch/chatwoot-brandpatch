@@ -22,6 +22,10 @@ export const CLOCK_LOOKS = {
   },
 };
 
+// In a call the sentences that are offered go in the language of both sides, and
+// the customer can speak another one. It is only said when there is no doubt.
+export const customerLanguage = view => view.speaks ?? view.language;
+
 // A call that is no longer heard goes on: only the ears of the assistant ended.
 export const isOver = view => CLOSED.includes(view.status) && !view.cut;
 

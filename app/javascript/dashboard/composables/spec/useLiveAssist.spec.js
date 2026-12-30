@@ -142,6 +142,16 @@ describe('useLiveAssist', () => {
     expect(assist.sentence({ language: 'fr' }, text)).toBe('Hola');
   });
 
+  it('says what a sentence means only when the agent cannot read it', () => {
+    const text = { es: 'Hola', en: 'Hello', pt: 'Olá' };
+    expect(assist.own.value).toBe('en');
+    expect(assist.meaning(VIEW, text)).toBe('Hello');
+    expect(assist.meaning({ language: 'en' }, text)).toBe('');
+    // It goes in Spanish when there is none in the language of the customer.
+    expect(assist.meaning(VIEW, { es: 'Hola', en: 'Hello' })).toBe('Hello');
+    expect(assist.meaning(VIEW, { es: 'Ok', en: 'Ok', pt: 'Ok' })).toBe('');
+  });
+
   it('says so when a mark is not saved', async () => {
     receive();
     LiveAssistAPI.mark.mockRejectedValue(new Error('Network'));

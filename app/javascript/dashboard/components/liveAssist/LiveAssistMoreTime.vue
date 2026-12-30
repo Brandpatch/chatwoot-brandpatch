@@ -16,7 +16,7 @@ const props = defineProps({
 const emit = defineEmits(['asked']);
 
 const { t } = useI18n();
-const { insert, mark, sentence } = useLiveAssist();
+const { insert, mark, own, sentence, meaning } = useLiveAssist();
 
 const isCall = computed(() => props.view.kind === 'call');
 // By its number: each answer of the service brings new objects.
@@ -24,6 +24,11 @@ const minutes = ref(null);
 const picked = computed(() =>
   props.view.timer.more.find(more => more.minutes === minutes.value)
 );
+
+const means = computed(() => {
+  const text = picked.value && meaning(props.view, picked.value.text);
+  return text && t('LIVE_ASSIST.MEANS', { text });
+});
 
 watch(
   () => props.view.timer.dueAt,
@@ -74,12 +79,19 @@ const startClock = () => {
       </div>
     </div>
     <div v-if="picked" class="flex items-start gap-2">
-      <p
-        class="flex-1 min-w-0 mb-0 text-sm text-n-slate-12"
-        :lang="view.language"
-      >
-        {{ sentence(view, picked.text) }}
-      </p>
+      <div class="flex-1 min-w-0">
+        <p class="mb-0 text-sm text-n-slate-12" :lang="view.language">
+          {{ sentence(view, picked.text) }}
+        </p>
+        <p
+          v-if="means"
+          data-test-id="live-assist-minutes-means"
+          class="mb-0 text-xs text-n-slate-11"
+          :lang="own"
+        >
+          {{ means }}
+        </p>
+      </div>
       <Button
         data-test-id="live-assist-start"
         sm

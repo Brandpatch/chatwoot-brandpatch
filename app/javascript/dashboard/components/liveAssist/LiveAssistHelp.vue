@@ -5,12 +5,16 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
+import { useLiveAssistClear } from 'dashboard/composables/useLiveAssistClear';
+import { useLiveAssistTranslation } from 'dashboard/composables/useLiveAssistTranslation';
 import { isMine } from 'dashboard/helper/liveAssist';
 import { checksOf, isOver } from 'dashboard/helper/liveAssistView';
 import Button from 'dashboard/components-next/button/Button.vue';
 import LiveAssistCard from './LiveAssistCard.vue';
 import LiveAssistChecks from './LiveAssistChecks.vue';
 import LiveAssistClock from './LiveAssistClock.vue';
+import LiveAssistHowToSay from './LiveAssistHowToSay.vue';
+import LiveAssistSaid from './LiveAssistSaid.vue';
 import LiveAssistSentence from './LiveAssistSentence.vue';
 
 const props = defineProps({
@@ -19,9 +23,17 @@ const props = defineProps({
 
 const { t } = useI18n();
 const { me, mark, words } = useLiveAssist();
+const { canClear, draft } = useLiveAssistClear('call');
+const { isForeign } = useLiveAssistTranslation();
 
 const isTheirs = computed(() => isMine(props.view, me.value));
 const canSpeak = computed(() => isTheirs.value && !isOver(props.view));
+const isCall = computed(() => props.view.kind === 'call');
+
+// A service of before this does not say what the customer said.
+const hasSaid = computed(
+  () => isForeign(props.view) && !!props.view.said?.length
+);
 
 const attendedBy = computed(() => {
   const { name } = props.view.agent;
@@ -77,6 +89,8 @@ const ignoreIfJustMoved = useJustMoved(() => {
   const { timer, greeting, next, card } = props.view;
   return [
     !!timer,
+    hasSaid.value,
+    !!draft.value.answer,
     !!greeting,
     next?.check,
     card && [card.id, card.over, card.steps.map(({ done }) => done)],
@@ -94,7 +108,7 @@ const ignoreIfJustMoved = useJustMoved(() => {
     >
       {{ attendedBy }}
       {{
-        view.kind === 'call' || isOver(view)
+        isCall || isOver(view)
           ? t('LIVE_ASSIST.STATES.ONLY_LOOK')
           : t('LIVE_ASSIST.STATES.TAKE_CHAT')
       }}
@@ -103,6 +117,8 @@ const ignoreIfJustMoved = useJustMoved(() => {
       {{ t('LIVE_ASSIST.STATES.CUT') }}
     </p>
     <LiveAssistClock :view="view" :can-speak="canSpeak" />
+    <LiveAssistSaid v-if="hasSaid" :view="view" />
+    <LiveAssistHowToSay v-if="isCall && canClear && canSpeak" :view="view" />
     <div
       v-for="offer in offers"
       :key="offer.title"

@@ -6,6 +6,8 @@ import { ringOnce } from 'dashboard/helper/liveAssistSound';
 import { useCallsStore } from 'dashboard/stores/calls';
 import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
 import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
+import { useLiveAssistClearStore } from 'dashboard/stores/liveAssistClear';
+import { useLiveAssistTranslationStore } from 'dashboard/stores/liveAssistTranslation';
 import LiveAssistSession from '../LiveAssistSession.vue';
 
 const state = vi.hoisted(() => ({}));
@@ -514,6 +516,18 @@ describe('LiveAssistSession', () => {
       wrapper.unmount();
       expect(advice.items).toEqual([]);
     });
+  });
+
+  it('forgets what was said and translated when it goes away', async () => {
+    const clear = useLiveAssistClearStore();
+    const translation = useLiveAssistTranslationStore();
+    await mountSession();
+    clear.begin('call', 'call:CA1');
+    translation.texts = { one: 'Hola' };
+
+    wrapper.unmount();
+    expect(clear.call.about).toBeNull();
+    expect(translation.texts).toEqual({});
   });
 
   describe('warnings', () => {

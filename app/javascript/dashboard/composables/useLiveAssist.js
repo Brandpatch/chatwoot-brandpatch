@@ -113,8 +113,13 @@ export function useLiveAssist() {
     null;
 
   // Nearly all the agents speak Spanish, whatever the language of their browser.
-  const words = text => (/^en\b/i.test(locale.value) ? text.en : text.es);
+  const own = computed(() => (/^en\b/i.test(locale.value) ? 'en' : 'es'));
+  const words = text => text[own.value];
   const sentence = (view, text) => text[view.language] ?? text.es;
+  // What a sentence for the customer says. Nothing when the agent can read it: a
+  // text that is not in the language of the customer comes in Spanish.
+  const meaning = (view, text) =>
+    sentence(view, text) === words(text) ? '' : words(text);
 
   // Resolves with the new view, or with nothing when it was not saved.
   const mark = async (view, change) => {
@@ -264,8 +269,10 @@ export function useLiveAssist() {
     now: computed(() => liveAssist.now),
     clocks: computed(() => liveAssist.clocks),
     clockOf,
+    own,
     words,
     sentence,
+    meaning,
     mark,
     insert,
     copy,

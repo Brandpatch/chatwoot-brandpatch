@@ -3,7 +3,7 @@ import { ref } from 'vue';
 const MINUTE = 60 * 1000;
 export const NOW = 1_800_000_000_000;
 
-const both = text => ({ es: text, en: text, pt: text });
+export const both = text => ({ es: text, en: text, pt: text });
 
 export const makeCheck = (id, state = 'open', more = {}) => ({
   id,
@@ -117,8 +117,10 @@ export const makeAssist = () => {
     clocks,
     clockOf: id =>
       clocks.value.find(({ conversationId }) => conversationId === id) ?? null,
+    own: ref('en'),
     words: text => text.en,
     sentence: (view, text) => text[view.language],
+    meaning: (view, text) => (text[view.language] === text.en ? '' : text.en),
     mark: vi.fn(async () => ({})),
     insert: vi.fn(() => true),
     copy: vi.fn(async () => true),

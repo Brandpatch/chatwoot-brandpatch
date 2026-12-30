@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
 import { useLiveAssistClock } from 'dashboard/composables/useLiveAssistClock';
+import { useLiveAssistTranslation } from 'dashboard/composables/useLiveAssistTranslation';
 import { useUISettings } from 'dashboard/composables/useUISettings';
 import { isMine } from 'dashboard/helper/liveAssist';
 import { checksOf, CLOCK_LOOKS, isOver } from 'dashboard/helper/liveAssistView';
@@ -38,6 +39,11 @@ const {
   isOpen: isAdviceOpen,
   open: openAdvice,
 } = useLiveAssistAdvice();
+const {
+  canTurnOff: canTurnOffTranslation,
+  isOff: isTranslationOff,
+  toggle: toggleTranslation,
+} = useLiveAssistTranslation();
 const { uiSettings, updateUISettings } = useUISettings();
 
 const rulesDialog = useTemplateRef('rulesDialog');
@@ -218,17 +224,30 @@ const whyNothing = computed(
           :label="t('LIVE_ASSIST.ADVICE.TITLE')"
           @click="openAdvice"
         />
-        <Button
-          v-tooltip.left="muteLabel"
-          data-test-id="live-assist-mute"
-          ghost
-          slate
-          xs
-          class="ms-auto"
-          :icon="isMuted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
-          :aria-label="muteLabel"
-          @click="toggleMute"
-        />
+        <div class="flex ms-auto">
+          <Button
+            v-if="canTurnOffTranslation"
+            v-tooltip.left="t('LIVE_ASSIST.TRANSLATION.SWITCH')"
+            data-test-id="live-assist-translate"
+            ghost
+            xs
+            icon="i-lucide-languages"
+            :color="isTranslationOff ? 'slate' : 'blue'"
+            :aria-label="t('LIVE_ASSIST.TRANSLATION.SWITCH')"
+            :aria-pressed="!isTranslationOff"
+            @click="toggleTranslation"
+          />
+          <Button
+            v-tooltip.left="muteLabel"
+            data-test-id="live-assist-mute"
+            ghost
+            slate
+            xs
+            :icon="isMuted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
+            :aria-label="muteLabel"
+            @click="toggleMute"
+          />
+        </div>
       </div>
       <!-- The last one, or the buttons would move with it. -->
       <LiveAssistAdviceNotice keeps-place />
