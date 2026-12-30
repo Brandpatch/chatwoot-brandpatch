@@ -15,6 +15,7 @@ import { isHelped, pollEvery, turnedOf } from 'dashboard/helper/liveAssist';
 import { ringOnce } from 'dashboard/helper/liveAssistSound';
 import { useCallsStore } from 'dashboard/stores/calls';
 import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
+import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -36,6 +37,8 @@ const GONE_AFTER = 2 * MINUTE;
 
 const SLEPT_AFTER = 10 * SECOND;
 
+const ADVICE_GAP = 2 * MINUTE;
+
 // A browser slows down the timers of a tab that nobody is looking at to one a
 // minute, but not the ones of a worker, and that is when an agent needs the
 // warning. Twice a second, or a second of the countdown would be skipped.
@@ -43,6 +46,7 @@ const PULSE = 'setInterval(() => postMessage(null), 500)';
 
 const { t } = useI18n();
 const liveAssist = useLiveAssistStore();
+const advice = useLiveAssistAdviceStore();
 const callsStore = useCallsStore();
 const { isEnabled, isAvailable, openConversationId, words } = useLiveAssist();
 const { uiSettings, updateUISettings } = useUISettings();
@@ -64,6 +68,7 @@ let pressedAt = -Infinity;
 // sleep nobody knows what happened meanwhile, so it waits for an answer.
 let heard = null;
 let isBehind = false;
+let adviceAskedAt = -Infinity;
 const announcedCards = new Set();
 
 const drop = () => {
@@ -76,8 +81,10 @@ const stop = () => {
   pulse = null;
   drop();
   heard = null;
+  adviceAskedAt = -Infinity;
   LiveAssistAPI.disconnect();
   liveAssist.forget();
+  advice.forget();
 };
 
 const askToken = async time => {
@@ -141,6 +148,15 @@ const isTurnToAsk = time => {
     !!(openConversationId.value || callSid.value);
   const gap = pollEvery({ isShown, silence: time - answeredAt });
   return time - askedAt >= gap;
+};
+
+// It has no hurry: one that fails, or a service that does not have it, is asked for
+// again at the next turn, and nobody is told.
+const askAdvice = time => {
+  if (!isAvailable.value || document.hidden || advice.isOpen) return;
+  if (!LiveAssistAPI.hasToken || time - adviceAskedAt < ADVICE_GAP) return;
+  adviceAskedAt = time;
+  advice.refresh().catch(() => {});
 };
 
 const announceCards = () =>
@@ -209,6 +225,7 @@ const beat = () => {
   if (LiveAssistAPI.hasToken && !request && canAsk && isTurnToAsk(time)) {
     ask(time);
   }
+  askAdvice(time);
 
   if (liveAssist.isReady && !isBehind) warn();
 };
