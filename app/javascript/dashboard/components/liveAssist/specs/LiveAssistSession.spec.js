@@ -5,6 +5,7 @@ import TwilioVoiceClient from 'dashboard/api/channel/voice/twilioVoiceClient';
 import { ringOnce } from 'dashboard/helper/liveAssistSound';
 import { useCallsStore } from 'dashboard/stores/calls';
 import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
+import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
 import LiveAssistSession from '../LiveAssistSession.vue';
 
 const state = vi.hoisted(() => ({}));
@@ -19,6 +20,7 @@ vi.mock('dashboard/api/liveAssist', () => ({
     disconnect: vi.fn(),
     state: vi.fn(),
     mark: vi.fn(),
+    advice: vi.fn(),
   },
 }));
 vi.mock('dashboard/api/channel/voice/twilioVoiceClient', () => ({
@@ -136,6 +138,7 @@ describe('LiveAssistSession', () => {
       now: Date.now(),
     });
     LiveAssistAPI.state.mockImplementation(async question => answer(question));
+    LiveAssistAPI.advice.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -420,6 +423,96 @@ describe('LiveAssistSession', () => {
       is_live_assist_panel_open: false,
       is_contact_sidebar_open: true,
       is_copilot_panel_open: false,
+    });
+  });
+
+  describe('the advice of the supervisors', () => {
+    const ADVICE = { id: 'one', about: { es: 'Uno', en: 'One' }, readAt: null };
+    const look = isLooking => {
+      document.hidden = !isLooking;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const asked = () => LiveAssistAPI.advice.mock.calls.length;
+    let advice;
+
+    beforeEach(() => {
+      advice = useLiveAssistAdviceStore();
+      LiveAssistAPI.advice.mockResolvedValue({ items: [ADVICE] });
+      Object.defineProperty(document, 'hidden', {
+        value: false,
+        writable: true,
+        configurable: true,
+      });
+    });
+    afterEach(() => delete document.hidden);
+
+    it('is asked for once the assistant is there, and every two minutes', async () => {
+      await mountSession();
+      await pass(SECOND);
+      expect(asked()).toBe(1);
+      expect(advice.items).toEqual([ADVICE]);
+
+      await pass(MINUTE);
+      expect(asked()).toBe(1);
+      await pass(MINUTE);
+      expect(asked()).toBe(2);
+    });
+
+    it('waits until somebody looks', async () => {
+      await mountSession();
+      await pass(SECOND);
+      look(false);
+      await pass(5 * MINUTE);
+      expect(asked()).toBe(1);
+
+      look(true);
+      await pass(SECOND);
+      expect(asked()).toBe(2);
+    });
+
+    it('waits while it is being read', async () => {
+      await mountSession();
+      await pass(SECOND);
+      advice.isOpen = true;
+      await pass(5 * MINUTE);
+      expect(asked()).toBe(1);
+    });
+
+    it('changes nothing else when it fails, or is not there', async () => {
+      LiveAssistAPI.advice.mockRejectedValue({ status: 404 });
+      await mountSession();
+      expect(await questionsIn(10 * SECOND)).toBe(5);
+      expect(store.isReady).toBe(true);
+      expect(asked()).toBe(1);
+
+      LiveAssistAPI.advice.mockReturnValue(new Promise(() => {}));
+      await pass(2 * MINUTE);
+      expect(asked()).toBe(2);
+      expect(await questionsIn(10 * SECOND)).toBe(5);
+    });
+
+    it('is not asked for by who has no assistant, and goes away with it', async () => {
+      const { me } = answer({});
+      const answerAs = isOn => {
+        answer = () => ({
+          me: { ...me, chats: isOn, calls: isOn },
+          known: true,
+          chat: null,
+          call: null,
+          timers: [],
+          now: Date.now(),
+        });
+      };
+      answerAs(false);
+      await mountSession();
+      await pass(5 * MINUTE);
+      expect(asked()).toBe(0);
+
+      answerAs(true);
+      await pass(10 * SECOND);
+      expect(advice.items).toEqual([ADVICE]);
+      wrapper.unmount();
+      expect(advice.items).toEqual([]);
     });
   });
 

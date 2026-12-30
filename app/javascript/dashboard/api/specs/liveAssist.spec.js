@@ -81,6 +81,21 @@ describe('#LiveAssistAPI', () => {
     });
   });
 
+  it('asks for the advice, and says that one was read or answered', async () => {
+    await LiveAssistAPI.advice();
+    expect(sent()).toMatchObject({
+      url: `${URL_OF_SERVICE}api/advice`,
+      method: 'GET',
+    });
+
+    await LiveAssistAPI.saveAdvice({ id: 'one', answer: 'Yes' });
+    expect(sent()).toMatchObject({
+      url: `${URL_OF_SERVICE}api/advice`,
+      method: 'POST',
+      body: '{"id":"one","answer":"Yes"}',
+    });
+  });
+
   it('fails with the status, and forgets only a token that was refused', async () => {
     fetch.mockImplementation(() => answer({}, 500));
     await expect(LiveAssistAPI.rules()).rejects.toMatchObject({ status: 500 });

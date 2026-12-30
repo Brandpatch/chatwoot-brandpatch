@@ -85,6 +85,19 @@ export const makeView = (more = {}) => ({
   ...more,
 });
 
+export const makeAdvice = (id, more = {}) => ({
+  id,
+  about: both(`About ${id}`),
+  text: `Text of ${id}`,
+  by: 'Marta',
+  at: NOW,
+  conversation: 42,
+  kind: 'chat',
+  readAt: null,
+  answer: null,
+  ...more,
+});
+
 // What `useLiveAssist` gives, with everything in reach of the spec.
 export const makeAssist = () => {
   const now = ref(NOW);
@@ -111,6 +124,7 @@ export const makeAssist = () => {
     copy: vi.fn(async () => true),
     openSection: vi.fn(),
     goTo: vi.fn(),
+    uncoverReply: vi.fn(),
     toggleMute: vi.fn(),
     welcome: vi.fn(),
     loadRules: vi.fn(),

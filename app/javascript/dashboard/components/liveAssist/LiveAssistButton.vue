@@ -1,10 +1,11 @@
 <script setup>
 // [brandpatch] The live assistant in the menu, the one place that is on every
 // screen: how many customers wait, who, and the way to the help of the
-// conversation, also after the agent closed it.
+// conversation, also after the agent closed it. A dot is something new to read.
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
+import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
 import { urgentOf } from 'dashboard/helper/liveAssist';
 import { CLOCK_LOOKS } from 'dashboard/helper/liveAssistView';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
@@ -21,6 +22,7 @@ defineProps({
 const { t } = useI18n();
 const { isAvailable, clocks, openConversationId, callView, openSection } =
   useLiveAssist();
+const { news } = useLiveAssistAdvice();
 
 const BADGES = {
   soon: 'bg-n-amber-4 text-n-amber-12',
@@ -35,15 +37,15 @@ const title = computed(() => {
     soon: t('LIVE_ASSIST.SOON'),
     late: t('LIVE_ASSIST.LATE'),
   };
-  return [t('LIVE_ASSIST.TITLE'), states[urgent.value.state]]
+  return [t('LIVE_ASSIST.TITLE'), states[urgent.value.state] ?? news.value]
     .filter(Boolean)
     .join(' · ');
 });
 
 // The popover opens with any click that reaches it.
-const openHelpIfNobodyWaits = event => {
+const openHelpIfNothingWaits = event => {
   const hasHelp = openConversationId.value || callView.value;
-  if (clocks.value.length || !hasHelp) return;
+  if (clocks.value.length || news.value || !hasHelp) return;
   event.stopPropagation();
   openSection();
 };
@@ -69,7 +71,7 @@ const openHelpIfNobodyWaits = event => {
           :title="title"
           :aria-label="title"
           :aria-expanded="isOpen"
-          @click="openHelpIfNobodyWaits"
+          @click="openHelpIfNothingWaits"
         >
           <Icon icon="i-lucide-list-checks" class="size-4 flex-shrink-0" />
           <span v-if="!isCollapsed" class="truncate min-w-0">
@@ -88,6 +90,16 @@ const openHelpIfNobodyWaits = event => {
           >
             {{ urgent.count }}
           </span>
+          <span
+            v-else-if="news"
+            data-test-id="live-assist-dot"
+            class="rounded-full size-2 bg-n-brand"
+            :class="
+              isCollapsed
+                ? 'absolute top-0.5 ltr:right-0.5 rtl:left-0.5'
+                : 'ms-auto me-1 flex-shrink-0'
+            "
+          />
         </button>
       </template>
       <template #content="{ hide }">

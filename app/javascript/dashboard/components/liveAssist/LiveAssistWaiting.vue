@@ -9,6 +9,7 @@ import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { CLOCK_LOOKS } from 'dashboard/helper/liveAssistView';
 import Button from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
+import LiveAssistAdviceNotice from './LiveAssistAdviceNotice.vue';
 
 const emit = defineEmits(['leave']);
 
@@ -75,6 +76,7 @@ const ignoreIfJustMoved = useJustMoved(() => clocks.value.map(({ id }) => id));
         </button>
       </li>
     </ul>
+    <LiveAssistAdviceNotice class="px-2 py-1" @leave="emit('leave')" />
     <Button
       v-if="hasHelp"
       data-test-id="live-assist-help"
