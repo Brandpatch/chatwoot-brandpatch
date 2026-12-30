@@ -57,6 +57,35 @@
       "EN": "En inglés",
       "PT": "En portugués"
     },
+    "MEANS": "Quiere decir: {text}",
+    "TRANSLATION": {
+      "SWITCH": "Traducir lo que escribe el cliente",
+      "SAID": "El cliente dijo"
+    },
+    "CLEAR": {
+      "BUTTON": "Dejarlo claro",
+      "ASKING": "Un momento…",
+      "RESULT": {
+        "ES": "Así le llega, en español:",
+        "EN": "Así le llega, en inglés:",
+        "PT": "Así le llega, en portugués:"
+      },
+      "MEANS": "Quiere decir:",
+      "PUT": "Poner",
+      "KEEP": "Dejar lo mío",
+      "BACK": "Volver a lo mío",
+      "LANGUAGE": "Idioma del mensaje",
+      "LANGUAGES": {
+        "ES": "Español",
+        "EN": "Inglés",
+        "PT": "Portugués"
+      },
+      "UNCLEAR": "No se pudo aclarar sin cambiar un dato. Escríbalo más corto e inténtelo otra vez.",
+      "TOO_MANY": "Lo pidió muchas veces seguidas. Espere unos segundos y pruebe otra vez.",
+      "FAILED": "No se pudo. Inténtelo otra vez.",
+      "HOW": "¿Cómo lo digo?",
+      "HOW_HELP": "Escriba lo que quiere decir"
+    },
     "STEPS": {
       "THEY_WROTE": "Escribió:",
       "THEY_SAID": "Dijo:",

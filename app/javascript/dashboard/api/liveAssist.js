@@ -1,6 +1,8 @@
 import ApiClient from './ApiClient';
 
 const ANSWER_LIMIT = 10 * 1000;
+// Two questions, one after the other.
+const CLEAR_LIMIT = 12 * 1000;
 
 // [brandpatch] The live assistant is another service, on another host. Chatwoot
 // only says where it is and gives a token for it; the browser asks the rest
@@ -60,6 +62,19 @@ class LiveAssistAPI extends ApiClient {
 
   saveAdvice(change) {
     return this.ask('advice', { body: change });
+  }
+
+  // `{ text, to, from }`. What it answers is of nobody yet: it is not sent.
+  clear(draft) {
+    return this.ask('clear', {
+      body: draft,
+      signal: AbortSignal.timeout(CLEAR_LIMIT),
+    });
+  }
+
+  // The text of the messages never leaves from here: the service has it.
+  translate({ id, messages, to }) {
+    return this.ask('translate', { body: { id, messages, to } });
   }
 
   async ask(path, { body, signal = AbortSignal.timeout(ANSWER_LIMIT) } = {}) {

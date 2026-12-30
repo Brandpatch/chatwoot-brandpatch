@@ -16,6 +16,8 @@ import { ringOnce } from 'dashboard/helper/liveAssistSound';
 import { useCallsStore } from 'dashboard/stores/calls';
 import { useLiveAssistStore } from 'dashboard/stores/liveAssist';
 import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
+import { useLiveAssistClearStore } from 'dashboard/stores/liveAssistClear';
+import { useLiveAssistTranslationStore } from 'dashboard/stores/liveAssistTranslation';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -47,6 +49,8 @@ const PULSE = 'setInterval(() => postMessage(null), 500)';
 const { t } = useI18n();
 const liveAssist = useLiveAssistStore();
 const advice = useLiveAssistAdviceStore();
+const clear = useLiveAssistClearStore();
+const translation = useLiveAssistTranslationStore();
 const callsStore = useCallsStore();
 const { isEnabled, isAvailable, openConversationId, words } = useLiveAssist();
 const { uiSettings, updateUISettings } = useUISettings();
@@ -85,6 +89,8 @@ const stop = () => {
   LiveAssistAPI.disconnect();
   liveAssist.forget();
   advice.forget();
+  clear.forget();
+  translation.forget();
 };
 
 const askToken = async time => {

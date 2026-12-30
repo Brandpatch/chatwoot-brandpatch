@@ -11,10 +11,18 @@ import VideoCallButton from '../VideoCallButton.vue';
 import { INBOX_TYPES } from 'dashboard/helper/inbox';
 import { mapGetters } from 'vuex';
 import NextButton from 'dashboard/components-next/button/Button.vue';
+// [brandpatch] Live assistant
+import LiveAssistClearButton from 'dashboard/components/liveAssist/LiveAssistClearButton.vue';
+import { useUnderMessages } from 'dashboard/composables/useMessagesBottom';
 
 export default {
   name: 'ReplyBottomPanel',
-  components: { NextButton, FileUpload, VideoCallButton },
+  components: {
+    NextButton,
+    FileUpload,
+    VideoCallButton,
+    LiveAssistClearButton,
+  },
   mixins: [inboxMixin],
   props: {
     isNote: {
@@ -137,6 +145,9 @@ export default {
       useUISettings();
 
     const uploadRef = ref(false);
+    // [brandpatch] With the button of the live assistant it can get taller
+    const row = ref(null);
+    useUnderMessages(row);
 
     const keyboardEvents = {
       '$mod+Alt+KeyA': {
@@ -163,6 +174,7 @@ export default {
       setSignatureFlagForInbox,
       fetchSignatureFlagFromUISettings,
       uploadRef,
+      row,
     };
   },
   computed: {
@@ -276,7 +288,12 @@ export default {
 </script>
 
 <template>
-  <div class="flex justify-between p-3" :class="wrapClass">
+  <!-- [brandpatch] With the button of the live assistant it may not fit in one row -->
+  <div
+    ref="row"
+    class="flex justify-between p-3 gap-y-2 has-[[data-live-assist-clear]]:flex-wrap"
+    :class="wrapClass"
+  >
     <div class="left-wrap">
       <NextButton
         v-if="!isEditorDisabled"
@@ -396,7 +413,12 @@ export default {
         @click="toggleInsertArticle"
       />
     </div>
-    <div class="right-wrap">
+    <!-- [brandpatch] Live assistant -->
+    <LiveAssistClearButton
+      v-if="!isNote && !isEditorDisabled && !isRecordingAudio"
+      :message="message"
+    />
+    <div class="right-wrap ms-auto">
       <NextButton
         :label="sendButtonText"
         type="submit"

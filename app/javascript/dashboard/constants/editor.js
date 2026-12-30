@@ -210,6 +210,8 @@ const flattenLink = (_match, text, url) => {
     .trim()
     .replace(/\s+["'(].*$/, '')
     .replace(/^<|>$/g, '');
+  // [brandpatch] The editor makes a link of an address that is typed.
+  if (cleanUrl === `mailto:${text}`) return text;
   return text === cleanUrl ? cleanUrl : `${text}: ${cleanUrl}`;
 };
 

@@ -96,6 +96,33 @@ describe('#LiveAssistAPI', () => {
     });
   });
 
+  it('asks how to say something, and has more patience for it', async () => {
+    vi.spyOn(AbortSignal, 'timeout');
+    await LiveAssistAPI.clear({ text: 'ya esta', to: 'en', from: 'es' });
+
+    expect(sent()).toMatchObject({
+      url: `${URL_OF_SERVICE}api/clear`,
+      method: 'POST',
+      body: '{"text":"ya esta","to":"en","from":"es"}',
+    });
+    expect(AbortSignal.timeout).toHaveBeenLastCalledWith(12000);
+  });
+
+  it('asks what a customer wrote by its number, never with the text', async () => {
+    await LiveAssistAPI.translate({
+      id: 'chat:1:42',
+      messages: [9],
+      to: 'es',
+      text: 'What they wrote',
+    });
+
+    expect(sent()).toMatchObject({
+      url: `${URL_OF_SERVICE}api/translate`,
+      method: 'POST',
+      body: '{"id":"chat:1:42","messages":[9],"to":"es"}',
+    });
+  });
+
   it('fails with the status, and forgets only a token that was refused', async () => {
     fetch.mockImplementation(() => answer({}, 500));
     await expect(LiveAssistAPI.rules()).rejects.toMatchObject({ status: 500 });
