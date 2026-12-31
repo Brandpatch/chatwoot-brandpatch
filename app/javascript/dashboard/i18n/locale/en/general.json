@@ -134,7 +134,7 @@
       "TITLE": "This is your assistant",
       "WARNS": "It warns you, with a soft sound, before a customer waits too long.",
       "TICKS": "It ticks what you have already done and suggests what to say. If something was left unticked, tick it yourself.",
-      "PRIVATE": "The customer does not see it, and it does not grade anybody.",
+      "PRIVATE": "The customer does not see it. If something under “What must not be missing” is missed, the score of the conversation can go down.",
       "ACCEPT": "Got it"
     },
     "MUTE": "Turn the sound off",

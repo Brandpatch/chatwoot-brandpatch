@@ -134,7 +134,7 @@
       "TITLE": "Este es su asistente",
       "WARNS": "Le avisa, con un sonido suave, antes de que un cliente espere demasiado.",
       "TICKS": "Marca lo que ya hizo y le sugiere qué decir. Si algo quedó sin marcar, márquelo usted.",
-      "PRIVATE": "El cliente no lo ve, y no califica a nadie.",
+      "PRIVATE": "El cliente no lo ve. Si falta algo de «Lo que no puede faltar», puede bajar la nota de la conversación.",
       "ACCEPT": "Entendido"
     },
     "MUTE": "Quitar el sonido",
