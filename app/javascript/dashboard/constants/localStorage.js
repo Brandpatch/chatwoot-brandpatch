@@ -14,4 +14,5 @@ export const LOCAL_STORAGE_KEYS = {
   LIVE_ASSIST_MUTED: 'liveAssistMuted',
   LIVE_ASSIST_WELCOMED: 'liveAssistWelcomed',
   LIVE_ASSIST_UNTRANSLATED: 'liveAssistUntranslated',
+  LIVE_ASSIST_FOLDS: 'liveAssistFolds',
 };

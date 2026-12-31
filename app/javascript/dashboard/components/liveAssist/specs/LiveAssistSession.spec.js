@@ -180,6 +180,144 @@ describe('LiveAssistSession', () => {
     vi.restoreAllMocks();
   });
 
+  describe('while something new is about to be ready', () => {
+    const whole = question => answer(question);
+    let isSoon;
+    const setHidden = isHidden => {
+      document.hidden = isHidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    beforeEach(() => {
+      isSoon = true;
+      LiveAssistAPI.state.mockImplementation(async question => ({
+        ...whole(question),
+        soon: isSoon,
+      }));
+      Object.defineProperty(document, 'hidden', {
+        value: false,
+        writable: true,
+        configurable: true,
+      });
+    });
+    afterEach(() => delete document.hidden);
+
+    it('asks at every pulse, and then every two seconds again', async () => {
+      await mountSession();
+      await pass(SECOND);
+      expect(await questionsIn(10 * SECOND)).toBe(20);
+
+      isSoon = false;
+      await pass(500);
+      expect(await questionsIn(10 * SECOND)).toBe(5);
+    });
+
+    it('asks no more than before when nobody looks', async () => {
+      await mountSession();
+      await pass(SECOND);
+      setHidden(true);
+      expect(await questionsIn(20 * SECOND)).toBeLessThanOrEqual(4);
+    });
+
+    it('waits for an answer that is slow, and asks right after it', async () => {
+      await mountSession();
+      await pass(SECOND);
+      const held = holdNextAnswer();
+      await pass(500);
+      expect(await questionsIn(3 * SECOND)).toBe(0);
+
+      held().answer();
+      await flushPromises();
+      // That one was not said to be soon.
+      expect(await questionsIn(500)).toBe(1);
+      expect(await questionsIn(5 * SECOND)).toBe(10);
+    });
+
+    it('does not ask while a mark is being saved', async () => {
+      await mountSession();
+      await pass(SECOND);
+      LiveAssistAPI.mark.mockReturnValue(new Promise(() => {}));
+      store.mark(store.chat, { check: 'one', done: true });
+      expect(await questionsIn(5 * SECOND)).toBe(0);
+    });
+
+    it('goes slower at once when the service fails', async () => {
+      await mountSession();
+      await pass(SECOND);
+      refuse();
+      expect(await questionsIn(500)).toBe(1);
+      expect(await questionsIn(10 * SECOND)).toBeLessThanOrEqual(5);
+    });
+
+    it('still asks about other conversations once every two seconds', async () => {
+      isSoon = false;
+      await mountSession();
+      await pass(SECOND);
+      const before = questions().length;
+      for (let id = 50; id < 70; id += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await openChat(id);
+        // eslint-disable-next-line no-await-in-loop
+        await pass(500);
+      }
+      expect(questions().length - before).toBeLessThanOrEqual(6);
+    });
+  });
+
+  describe('when the agent comes back to this tab', () => {
+    const setHidden = isHidden => {
+      document.hidden = isHidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    beforeEach(() =>
+      Object.defineProperty(document, 'hidden', {
+        value: false,
+        writable: true,
+        configurable: true,
+      })
+    );
+    afterEach(() => delete document.hidden);
+
+    it('asks at once, and goes on every two seconds', async () => {
+      await mountSession();
+      await pass(SECOND);
+      setHidden(true);
+      await pass(10 * SECOND);
+      // Even when the last one was only a moment ago.
+      while (!(await questionsIn(100))); // eslint-disable-line no-await-in-loop
+      await pass(100);
+      const before = questions().length;
+      setHidden(false);
+      expect(questions().length - before).toBe(1);
+      expect(await questionsIn(11 * SECOND)).toBe(5);
+    });
+
+    it('never has two questions on their way', async () => {
+      await mountSession();
+      await pass(SECOND);
+      const held = holdNextAnswer();
+      await pass(2 * SECOND);
+      const before = questions().length;
+      const [, signal] = LiveAssistAPI.state.mock.lastCall;
+      setHidden(true);
+      setHidden(false);
+      expect(questions()).toHaveLength(before);
+      expect(signal.aborted).toBe(false);
+      held().answer();
+      await flushPromises();
+      expect(store.isLost).toBe(false);
+    });
+
+    it('does nothing where there is no assistant', async () => {
+      state.getters['accounts/isFeatureEnabledonAccount'].value = () => false;
+      await mountSession();
+      setHidden(true);
+      setHidden(false);
+      await pass(SECOND);
+      expect(LiveAssistAPI.state).not.toHaveBeenCalled();
+    });
+  });
+
   it('lets calls be heard with no conversation open, and not once it ends', async () => {
     state.route.name = 'contacts_dashboard_index';
     await mountSession();

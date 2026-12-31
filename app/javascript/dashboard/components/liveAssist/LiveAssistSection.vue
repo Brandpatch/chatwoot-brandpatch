@@ -1,8 +1,10 @@
 <script setup>
 // [brandpatch] The live assistant in the column of the customer: one more
 // section, which the agent folds and moves like the others.
-import { computed, useTemplateRef, watch } from 'vue';
+import { computed, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useElementHover } from '@vueuse/core';
+import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistAdvice } from 'dashboard/composables/useLiveAssistAdvice';
 import { useLiveAssistClock } from 'dashboard/composables/useLiveAssistClock';
@@ -15,6 +17,7 @@ import Button from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
 import LiveAssistAdviceNotice from './LiveAssistAdviceNotice.vue';
 import LiveAssistHelp from './LiveAssistHelp.vue';
+import LiveAssistLast from './LiveAssistLast.vue';
 import LiveAssistRulesDialog from './LiveAssistRulesDialog.vue';
 import LiveAssistStartClock from './LiveAssistStartClock.vue';
 import LiveAssistTeamDialog from './LiveAssistTeamDialog.vue';
@@ -89,6 +92,21 @@ watch(
   { flush: 'post' }
 );
 
+// The note of the last contact goes over the rest and may come after it: then it
+// waits until the pointer is somewhere else, or what the agent is about to press
+// would move from under it. Once it is there it stays.
+const last = shallowRef(null);
+const isPointed = useElementHover(body);
+watch(
+  [() => view.value?.id, () => view.value?.last, isPointed],
+  ([id, note], [before]) => {
+    if (id !== before) last.value = note ?? null;
+    else if (note && (last.value || !isPointed.value)) last.value = note;
+  },
+  { immediate: true }
+);
+const ignoreIfJustMoved = useJustMoved(() => [view.value?.id, !!last.value]);
+
 const muteLabel = computed(() =>
   isMuted.value ? t('LIVE_ASSIST.UNMUTE') : t('LIVE_ASSIST.MUTE')
 );
@@ -159,6 +177,7 @@ const whyNothing = computed(
       ref="body"
       tabindex="-1"
       class="flex flex-col gap-3 px-4 pt-3 pb-2 outline-none"
+      @click.capture="ignoreIfJustMoved"
     >
       <div
         v-if="!isWelcomed"
@@ -186,6 +205,7 @@ const whyNothing = computed(
       <p v-if="view && isOff" class="mb-0 text-sm text-n-slate-11">
         {{ t('LIVE_ASSIST.STATES.OFF') }}
       </p>
+      <LiveAssistLast v-if="view && last" :view="view" :last="last" />
       <LiveAssistHelp v-if="view" :key="view.id" :view="view" />
       <p
         v-else

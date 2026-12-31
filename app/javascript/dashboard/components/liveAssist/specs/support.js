@@ -85,6 +85,23 @@ export const makeView = (more = {}) => ({
   ...more,
 });
 
+// The contact before this one: by phone, yesterday, with somebody else.
+const DAY = 24 * 60 * MINUTE;
+export const makeLast = (more = {}) => ({
+  id: 'call:CA0',
+  kind: 'call',
+  direction: 'incoming',
+  conversationId: 41,
+  brand: { id: 'demo', name: 'Demo' },
+  startedAt: NOW - DAY - 9 * MINUTE,
+  endedAt: NOW - DAY,
+  open: false,
+  agent: { id: 8, name: 'Bruno' },
+  lines: ['What they wanted', 'What we did'].map(both),
+  folded: false,
+  ...more,
+});
+
 export const makeAdvice = (id, more = {}) => ({
   id,
   about: both(`About ${id}`),
@@ -102,6 +119,7 @@ export const makeAdvice = (id, more = {}) => ({
 export const makeAssist = () => {
   const now = ref(NOW);
   const clocks = ref([]);
+  const folds = ref({});
   return {
     isAvailable: ref(true),
     isAdmin: ref(false),
@@ -122,6 +140,8 @@ export const makeAssist = () => {
     sentence: (view, text) => text[view.language],
     meaning: (view, text) => (text[view.language] === text.en ? '' : text.en),
     mark: vi.fn(async () => ({})),
+    use: vi.fn(),
+    setWriting: vi.fn(),
     insert: vi.fn(() => true),
     copy: vi.fn(async () => true),
     openSection: vi.fn(),
@@ -129,6 +149,10 @@ export const makeAssist = () => {
     uncoverReply: vi.fn(),
     toggleMute: vi.fn(),
     welcome: vi.fn(),
+    foldOf: key => folds.value[key],
+    fold: (key, isFolded) => {
+      folds.value = { ...folds.value, [key]: isFolded };
+    },
     loadRules: vi.fn(),
     loadTeam: vi.fn(),
     setTeam: vi.fn(),

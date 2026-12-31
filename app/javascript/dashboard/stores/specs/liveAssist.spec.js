@@ -129,6 +129,101 @@ describe('liveAssist store', () => {
     expect(store.chat).toEqual(other);
   });
 
+  describe('another sentence that fits better', () => {
+    const taskOf = (key, more = {}) => ({ key, say: { es: key }, ...more });
+    const APPROVED = taskOf('approved');
+    const CHOSEN = taskOf('chosen', { insteadOf: 'approved' });
+    const callWith = task =>
+      viewWith([], { id: 'call:CA1', kind: 'call', task });
+    const receiveCall = task => receive(null, { call: callWith(task) });
+
+    beforeEach(() => {
+      store.setTime(NOW);
+      receive(viewWith([], { task: APPROVED }));
+    });
+
+    it('takes the place of the approved one while nobody has touched it', () => {
+      receive(viewWith([], { task: CHOSEN }));
+      expect(store.chat.task).toEqual(CHOSEN);
+    });
+
+    it('does not come while they write, nor after', () => {
+      store.isWriting = true;
+      receive(viewWith([], { task: CHOSEN }));
+      expect(store.chat.task).toEqual(APPROVED);
+
+      store.isWriting = false;
+      receive(viewWith([], { task: CHOSEN }));
+      expect(store.chat.task).toEqual(APPROVED);
+
+      const next = taskOf('next');
+      receive(viewWith([], { task: next }));
+      expect(store.chat.task).toEqual(next);
+    });
+
+    it('does not come once they used the one that was there', async () => {
+      store.used = store.chat;
+      receive(viewWith([], { task: CHOSEN }));
+      expect(store.chat.task).toEqual(APPROVED);
+
+      // Nor with the answer to a mark.
+      const saved = tick('one');
+      answers[0].resolve(viewWith(['one'], { task: CHOSEN }));
+      await saved;
+      expect(done()).toEqual(['one']);
+      expect(store.chat.task).toEqual(APPROVED);
+    });
+
+    it('stays while they write when it was there before', () => {
+      receive(viewWith([], { task: CHOSEN }));
+      store.isWriting = true;
+      receive(viewWith([], { task: CHOSEN }));
+      expect(store.chat.task).toEqual(CHOSEN);
+    });
+
+    it('comes in a call only before they can be reading aloud', () => {
+      receiveCall(APPROVED);
+      vi.advanceTimersByTime(2000);
+      store.tick();
+      receiveCall(CHOSEN);
+      expect(store.call.task).toEqual(CHOSEN);
+
+      receiveCall(taskOf('next'));
+      vi.advanceTimersByTime(4000);
+      store.tick();
+      receiveCall(taskOf('other', { insteadOf: 'next' }));
+      expect(store.call.task).toEqual(taskOf('next'));
+    });
+
+    it('counts that time from the last mark too', async () => {
+      receiveCall(taskOf('before'));
+      vi.advanceTimersByTime(60000);
+      store.tick();
+      const saved = store.mark(store.call, { check: 'one', done: true });
+      answers[0].resolve(callWith(APPROVED));
+      await saved;
+      vi.advanceTimersByTime(1000);
+      store.tick();
+      receiveCall(CHOSEN);
+      expect(store.call.task).toEqual(CHOSEN);
+    });
+
+    it('is not kept from the reply box of a chat by a call, nor the other way', () => {
+      store.isWriting = true;
+      receiveCall(APPROVED);
+      receiveCall(CHOSEN);
+      expect(store.call.task).toEqual(CHOSEN);
+    });
+  });
+
+  it('remembers the notes that were folded, the newest hundred', () => {
+    for (let one = 0; one < 101; one += 1) store.fold(`note ${one}`, true);
+    store.fold('note 1', false);
+    expect(store.folds).toHaveLength(100);
+    expect(store.folds[0]).toEqual(['note 2', true]);
+    expect(store.folds.at(-1)).toEqual(['note 1', false]);
+  });
+
   it('forgets what it knew and keeps what the agent chose', () => {
     store.isMuted = true;
     store.forget();

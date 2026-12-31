@@ -4,6 +4,7 @@ import { withFullI18n } from 'test-i18n';
 import { applyMark } from 'dashboard/helper/liveAssist';
 import LiveAssistNow from '../LiveAssistNow.vue';
 import {
+  both,
   byTestId,
   makeAssist,
   makeTask,
@@ -244,6 +245,22 @@ describe('LiveAssistNow', () => {
       timer: 'start',
       minutes: 3,
     });
+  });
+
+  it('marks the sentence that was chosen among the approved ones', async () => {
+    const approved = makeView({ task: makeTask('step') });
+    show(approved);
+    expect(button('fitted').exists()).toBe(false);
+
+    const view = makeView({
+      task: makeTask('step', { insteadOf: 'before', say: both('It fits') }),
+    });
+    assist.chatView.value = view;
+    await wrapper.vm.$nextTick();
+    expect(button('fitted').text()).toBe('Chosen for this conversation');
+    expect(button('now-say').text()).toContain('It fits');
+    await button('use').trigger('click');
+    expect(assist.insert).toHaveBeenCalledWith(view, 'It fits');
   });
 
   it('ignores a click that was for what was there a moment before', async () => {

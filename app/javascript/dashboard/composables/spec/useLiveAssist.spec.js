@@ -197,6 +197,12 @@ describe('useLiveAssist', () => {
       expect(useAlert).not.toHaveBeenCalled();
     });
 
+    it('counts as using it, also when it could not get there', () => {
+      state.getters.getSelectedChat.value.can_reply = false;
+      assist.insert(VIEW, 'Hello, Ana');
+      expect(store.used).toEqual(VIEW);
+    });
+
     it('leaves the reply box in sight where the column is over it', () => {
       insert();
       expect(state.updateUISettings).not.toHaveBeenCalled();
@@ -243,6 +249,22 @@ describe('useLiveAssist', () => {
       emitter.off(event, listen);
       expectRefused('LIVE_ASSIST.INSERT_CLOSED');
     });
+  });
+
+  it('keeps for this conversation whether its note is folded', () => {
+    expect(assist.foldOf('42 call:CA0')).toBeUndefined();
+    assist.fold('42 call:CA0', true);
+    expect(assist.foldOf('42 call:CA0')).toBe(true);
+    expect(assist.foldOf('43 call:CA0')).toBeUndefined();
+    assist.fold('42 call:CA0', false);
+    expect(assist.foldOf('42 call:CA0')).toBe(false);
+  });
+
+  it('tells the store what is used and that they write', () => {
+    assist.use(VIEW);
+    expect(store.used).toEqual(VIEW);
+    assist.setWriting(true);
+    expect(store.isWriting).toBe(true);
   });
 
   describe('opening the section', () => {

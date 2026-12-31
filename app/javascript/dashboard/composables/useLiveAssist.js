@@ -181,9 +181,19 @@ export function useLiveAssist() {
     }
   };
 
+  // What the agent used, or tried to, stays where it is, see `settledView`.
+  const use = view => {
+    liveAssist.used = view;
+  };
+  const setWriting = isWriting => {
+    liveAssist.isWriting = isWriting;
+  };
+
   // As plain text on every channel: the event for rich text drops the space that
   // keeps two sentences apart, and reaches every editor on the screen.
-  const insert = ({ conversationId }, text) => {
+  const insert = (view, text) => {
+    const { conversationId } = view;
+    use(view);
     if (performance.now() - liveAssist.insertedAt < INSERT_GAP) return false;
     const problem = whyNotInsert(conversationId);
     if (problem) {
@@ -242,6 +252,9 @@ export function useLiveAssist() {
     liveAssist.isWelcomed = true;
   };
 
+  // `undefined` for a note that the agent has neither folded nor opened.
+  const foldOf = key => liveAssist.folds.find(([one]) => one === key)?.[1];
+
   // What was loaded, or null: the dialog says so in its own place.
   const orNull = request => request.catch(() => null);
   const loadRules = () => orNull(LiveAssistAPI.rules());
@@ -274,6 +287,8 @@ export function useLiveAssist() {
     sentence,
     meaning,
     mark,
+    use,
+    setWriting,
     insert,
     copy,
     openSection,
@@ -283,6 +298,8 @@ export function useLiveAssist() {
     toggleMute,
     isWelcomed: computed(() => liveAssist.isWelcomed),
     welcome,
+    foldOf,
+    fold: (key, isFolded) => liveAssist.fold(key, isFolded),
     loadRules,
     loadTeam,
     setTeam,

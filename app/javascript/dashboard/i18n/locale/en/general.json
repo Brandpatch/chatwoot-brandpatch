@@ -58,6 +58,21 @@
       "PT": "In Portuguese"
     },
     "MEANS": "It means: {text}",
+    "FITTED": "Chosen for this conversation",
+    "LAST": {
+      "BY_CALL": "Last time: {when}, by\u00a0phone",
+      "BY_CHAT": "Last time: {when}, by\u00a0chat",
+      "AGO": "{time} ago",
+      "YESTERDAY": "yesterday",
+      "THEY_CALLED": "They called us",
+      "WE_CALLED": "We called them",
+      "WITH": "with {name}",
+      "WITH_YOU": "with you",
+      "OPEN": "still open",
+      "BY_AI": "AI summary",
+      "SEE_CALL": "See the call",
+      "SEE_CHAT": "See the chat"
+    },
     "TRANSLATION": {
       "SWITCH": "Translate what the customer writes",
       "SAID": "The customer said"
