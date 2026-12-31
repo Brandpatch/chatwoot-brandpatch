@@ -6,6 +6,7 @@ import { useCallsStore } from 'dashboard/stores/calls';
 import {
   applyMark,
   clocksOf,
+  isSwap,
   nextOffset,
   replaceView,
   settledView,
@@ -92,9 +93,7 @@ export const useLiveAssistStore = defineStore('liveAssist', {
         view.kind === 'call'
           ? this.now - this.callTaskAt > READING_AFTER
           : this.isWriting;
-      if (isUsing && shown?.task && shown.task.key === view.task?.insteadOf) {
-        this.used = shown;
-      }
+      if (isUsing && isSwap(shown?.task, view.task)) this.used = shown;
       return settledView(view, { shown, used: this.used });
     },
 

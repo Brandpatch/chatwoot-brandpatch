@@ -94,14 +94,15 @@ watch(
 
 // The note of the last contact goes over the rest and may come after it: then it
 // waits until the pointer is somewhere else, or what the agent is about to press
-// would move from under it. Once it is there it stays.
+// would move from under it. It is only of this visit of the customer: without it
+// in the answer another one has begun, and what it said is not the last any more.
 const last = shallowRef(null);
 const isPointed = useElementHover(body);
 watch(
   [() => view.value?.id, () => view.value?.last, isPointed],
   ([id, note], [before]) => {
-    if (id !== before) last.value = note ?? null;
-    else if (note && (last.value || !isPointed.value)) last.value = note;
+    const isLate = id === before && !!note && !last.value;
+    if (!isLate || !isPointed.value) last.value = note ?? null;
   },
   { immediate: true }
 );

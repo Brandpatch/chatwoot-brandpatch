@@ -28,8 +28,19 @@ module Custom
               user: Current.user.id,
               name: Current.user.available_name,
               admin: Current.account_user.administrator?,
+              inboxes: inboxes,
               exp: expires_at
             )
+          end
+
+          # The inboxes of which they may open any conversation: the assistant shows
+          # what was said in another one only to them. Some roles leave a person with
+          # their own conversations, or also the ones of nobody, so the policy is
+          # asked about one of somebody else.
+          def inboxes
+            ids = Current.user.assigned_inboxes.ids
+            of_another = ::Conversation.new(inbox_id: ids.first, assignee_id: 0)
+            policy(of_another).show? ? ids : []
           end
         end
       end

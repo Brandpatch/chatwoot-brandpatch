@@ -147,16 +147,32 @@ export const stepsNow = card => {
 };
 
 // Several sentences may be approved for the same moment, and the service puts
-// first the one that fits this customer: `insteadOf` is the key of the task that
-// was there until then. What is on the screen does not change places for that,
-// and a task stays once the agent has used it. `shown` is the same view as it was
-// until now, and `used` the last one in which something was used.
+// first the one that fits this customer. `insteadOf` is the key of the task that
+// was there before any of them, also when it changes a second time.
+const momentOf = ({ key, insteadOf }) => insteadOf ?? key;
+
+// One sentence in the place of another, and not something else to do.
+export const isSwap = (before, task) =>
+  !!before &&
+  !!task &&
+  before.key !== task.key &&
+  momentOf(before) === momentOf(task);
+
+// What was said is not offered again. Without a sentence it is only what to do.
+const isOffered = ({ card }, { say }) =>
+  !say || !card || card.say.some(({ text }) => text.es === say.es);
+
+// What is on the screen does not change places for that, and a task stays once
+// the agent has used it, for as long as it is offered. `shown` is the same view as
+// it was until now, and `used` the last one in which something was used.
 export const settledView = (view, { shown, used }) => {
-  const isUsed =
-    !!view.task?.insteadOf &&
-    used?.id === view.id &&
-    used.task?.key === view.task.insteadOf;
-  const task = isUsed ? used.task : view.task;
+  const own = used && used.id === view.id ? used.task : null;
+  const isKept =
+    isSwap(own, view.task) &&
+    isOffered(view, own) &&
+    // Another one has come since.
+    !isSwap(own, shown?.task);
+  const task = isKept ? own : view.task;
   if (!view.card || shown?.card?.id !== view.card.id) return { ...view, task };
   const before = shown.card.say.map(({ text }) => text.es);
   const placeOf = ({ text }) =>

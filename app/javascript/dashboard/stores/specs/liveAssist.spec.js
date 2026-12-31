@@ -174,6 +174,55 @@ describe('liveAssist store', () => {
       expect(store.chat.task).toEqual(APPROVED);
     });
 
+    describe('and later still another one', () => {
+      const OTHER = taskOf('other', { insteadOf: 'approved' });
+      const cardOf = keys => ({
+        id: 'card',
+        say: keys.map(key => ({ step: 'one', text: { es: key } })),
+      });
+      const offered = keys => ({ card: cardOf(keys) });
+      const ALL = offered(['approved', 'chosen', 'other']);
+
+      it('does not come while they write, nor once they used the second', () => {
+        receive(viewWith([], { ...ALL, task: CHOSEN }));
+        store.used = store.chat;
+        receive(viewWith([], { ...ALL, task: OTHER }));
+        expect(store.chat.task).toEqual(CHOSEN);
+
+        store.used = null;
+        store.isWriting = true;
+        receive(viewWith([], { ...ALL, task: OTHER }));
+        expect(store.chat.task).toEqual(CHOSEN);
+      });
+
+      it('comes when nobody has touched the second', () => {
+        receive(viewWith([], { ...ALL, task: CHOSEN }));
+        receive(viewWith([], { ...ALL, task: OTHER }));
+        expect(store.chat.task).toEqual(OTHER);
+      });
+
+      it('comes in a call when the second was said, and stays', () => {
+        const say = (task, card) =>
+          receive(null, { call: { ...callWith(task), ...card } });
+        const wait = seconds => {
+          vi.advanceTimersByTime(seconds * 1000);
+          store.tick();
+        };
+        say(APPROVED, ALL);
+        wait(1);
+        say(CHOSEN, ALL);
+        wait(10);
+        say(OTHER, ALL);
+        expect(store.call.task).toEqual(CHOSEN);
+
+        say(OTHER, offered(['approved', 'other']));
+        expect(store.call.task).toEqual(OTHER);
+        wait(10);
+        say(OTHER, ALL);
+        expect(store.call.task).toEqual(OTHER);
+      });
+    });
+
     it('stays while they write when it was there before', () => {
       receive(viewWith([], { task: CHOSEN }));
       store.isWriting = true;

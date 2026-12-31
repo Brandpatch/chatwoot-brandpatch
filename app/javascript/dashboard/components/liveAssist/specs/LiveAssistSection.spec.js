@@ -471,14 +471,35 @@ describe('LiveAssistSection', () => {
       expect(find('last').exists()).toBe(true);
     });
 
-    it('stays when an answer comes without it, and takes what is new', async () => {
+    it('takes what is new under the pointer too', async () => {
       show(makeView({ last: makeLast({ lines: [] }) }));
-      await change({});
-      expect(find('last').exists()).toBe(true);
-
       await point(true);
       await change({ last: makeLast() });
       expect(find('last').text()).toContain('What we did');
+    });
+
+    it('goes when that visit ends, and the next one brings its own', async () => {
+      const card = makeCard();
+      show(makeView({ card, last: makeLast() }));
+      expect(find('last').text()).toContain('with Bruno');
+
+      // Whatever is pointed at: about another visit it would be wrong.
+      await point(true);
+      await change({ status: 'resolved' });
+      expect(find('last').exists()).toBe(false);
+      await change({ card });
+      expect(find('last').exists()).toBe(false);
+
+      await point(false);
+      const agent = { id: 9, name: 'Clara' };
+      await change({ card, last: makeLast({ id: 'chat:42', agent }) });
+      expect(find('last').text()).toContain('with Clara');
+    });
+
+    it('goes when the customer comes back to a chat that was never closed', async () => {
+      show(makeView({ last: makeLast() }));
+      await change({});
+      expect(find('last').exists()).toBe(false);
     });
 
     it('does not take a click that was for what was there before', async () => {

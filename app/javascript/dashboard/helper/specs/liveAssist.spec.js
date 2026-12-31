@@ -271,6 +271,35 @@ describe('liveAssist helper', () => {
       expect(task).toEqual(chosen.task);
     });
 
+    describe('when it changes more than once', () => {
+      // The three are for the same moment, and `insteadOf` is always the first.
+      const NAMES = ['A', 'B', 'C'];
+      const third = withSay(NAMES, taskOf('c', 'C', { insteadOf: 'a' }));
+      const onScreen = { shown: chosen, used: chosen };
+      const taskNow = (view, state) => settledView(view, state).task;
+
+      it('stays out too, also when the first one comes back', () => {
+        expect(taskNow(third, onScreen)).toEqual(chosen.task);
+        const first = withSay(NAMES, approved.task);
+        expect(taskNow(first, onScreen)).toEqual(chosen.task);
+        // In the list of the card they all are.
+        expect(says(settledView(third, onScreen))).toEqual(['B', 'A', 'C']);
+      });
+
+      it('comes once the one that was used is not offered any more', () => {
+        const left = withSay(['A', 'C'], third.task);
+        expect(taskNow(left, onScreen)).toEqual(third.task);
+        // And then the other one does not take its place.
+        const state = { shown: third, used: chosen };
+        expect(taskNow(third, state)).toEqual(third.task);
+      });
+
+      it('takes what is new of the same sentence', () => {
+        const same = withSay(NAMES, { ...chosen.task, title: 'new' });
+        expect(taskNow(same, onScreen)).toEqual(same.task);
+      });
+    });
+
     it('is the first one for who opens the conversation then', () => {
       const view = settledView(chosen, { shown: null, used: null });
       expect(says(view)).toEqual(['B', 'A']);
