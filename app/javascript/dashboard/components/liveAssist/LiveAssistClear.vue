@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useEventListener } from '@vueuse/core';
 import { useJustMoved } from 'dashboard/composables/useJustMoved';
+import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistClear } from 'dashboard/composables/useLiveAssistClear';
 import { useLiveAssistReply } from 'dashboard/composables/useLiveAssistReply';
 import { useUnderMessages } from 'dashboard/composables/useMessagesBottom';
@@ -23,8 +24,16 @@ const props = defineProps({
 const emit = defineEmits(['write']);
 
 const { t } = useI18n();
+const { isAvailable, setWriting } = useLiveAssist();
 const { own, draft, problem, begin, ask } = useLiveAssistClear('reply');
 const { written, withText } = useLiveAssistReply(() => props.message);
+
+// What is suggested over the box does not change once they have begun to write.
+watch(
+  () => isAvailable.value && !!written.value,
+  isWriting => setWriting(isWriting),
+  { immediate: true }
+);
 
 const title = computed(
   () =>
@@ -53,7 +62,10 @@ watch(
   () => props.conversationId,
   () => begin()
 );
-onBeforeUnmount(() => begin());
+onBeforeUnmount(() => {
+  begin();
+  setWriting(false);
+});
 
 // All of them take the focus to the editor, where the Enter that is still down
 // after pressing one would send the message.

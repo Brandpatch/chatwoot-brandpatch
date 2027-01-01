@@ -67,6 +67,8 @@ let request = null;
 let askedAt = -Infinity;
 let answeredAt = 0;
 let isNewQuestion = false;
+// The last answer said that something new is about to be ready.
+let isSoon = false;
 let pressedAt = -Infinity;
 // What the clocks were the last time, to warn only about what changes. After a
 // sleep nobody knows what happened meanwhile, so it waits for an answer.
@@ -118,10 +120,11 @@ const ask = async time => {
   const { marks } = liveAssist;
   const current = new AbortController();
   request = current;
-  // A new question does not wait for its turn: it takes the next one, so there
-  // is never more than one for each gap.
-  askedAt = Math.max(time, askedAt + QUESTION_GAP);
+  // A question about another conversation does not wait for its turn: it takes the
+  // next one, so there is never more than one for each gap.
+  askedAt = isNewQuestion ? Math.max(time, askedAt + QUESTION_GAP) : time;
   isNewQuestion = false;
+  isSoon = false;
   try {
     const answer = await LiveAssistAPI.state(question, current.signal);
     if (request !== current) return;
@@ -131,6 +134,7 @@ const ask = async time => {
     }
     answeredAt = performance.now();
     refusals = 0;
+    isSoon = !!answer.soon;
     liveAssist.setTime(answer.now);
     // What was asked before a mark does not know about it, and what is under a
     // finger has to be the same when it is lifted. The next answer will do.
@@ -152,7 +156,7 @@ const isTurnToAsk = time => {
     isAvailable.value &&
     !document.hidden &&
     !!(openConversationId.value || callSid.value);
-  const gap = pollEvery({ isShown, silence: time - answeredAt });
+  const gap = pollEvery({ isShown, isSoon, silence: time - answeredAt });
   return time - askedAt >= gap;
 };
 
@@ -253,6 +257,15 @@ const askAgain = () => {
 };
 watch([openConversationId, callSid], askAgain);
 useEventListener('online', askAgain);
+
+// Whoever comes back to this tab sees what is new at once, and not at the next
+// turn of a tab that nobody was looking at. It is no new question: one that is on
+// its way will do, and so does the mark that is being saved.
+useEventListener(document, 'visibilitychange', () => {
+  if (!pulse || document.hidden) return;
+  if (!request) askedAt = -Infinity;
+  beat();
+});
 
 // Before, this was a panel of its own that closed the column of the customer.
 // Whoever had it open finds it now in the column, and once is enough.

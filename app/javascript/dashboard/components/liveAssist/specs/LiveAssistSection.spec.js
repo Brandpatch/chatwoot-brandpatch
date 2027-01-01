@@ -6,12 +6,15 @@ import { useLiveAssistAdviceStore } from 'dashboard/stores/liveAssistAdvice';
 import { useLiveAssistTranslationStore } from 'dashboard/stores/liveAssistTranslation';
 import LiveAssistSection from '../LiveAssistSection.vue';
 import {
+  both,
   byTestId,
   makeAdvice,
   makeAssist,
   makeCard,
   makeCheck,
+  makeLast,
   makeStep,
+  makeTask,
   makeTimer,
   makeView,
   stubs,
@@ -20,6 +23,11 @@ import {
 const state = vi.hoisted(() => ({}));
 vi.mock('dashboard/composables/useLiveAssist', () => ({
   useLiveAssist: () => state.assist,
+}));
+// Its refs are of another copy of Vue here, and nothing would follow them.
+vi.mock('@vueuse/core', async importOriginal => ({
+  ...(await importOriginal()),
+  useElementHover: () => state.isPointed,
 }));
 vi.mock('dashboard/composables/useUISettings', () => ({
   useUISettings: () => {
@@ -68,6 +76,7 @@ describe('LiveAssistSection', () => {
     assist = makeAssist();
     state.assist = assist;
     state.uiSettings = ref({});
+    state.isPointed = ref(false);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -419,6 +428,112 @@ describe('LiveAssistSection', () => {
         .find('[data-live-assist-section]')
         .element.contains(document.activeElement)
     ).toBe(true);
+  });
+
+  describe('the note of the last contact', () => {
+    const point = async isOver => {
+      state.isPointed.value = isOver;
+      await flushPromises();
+    };
+    const change = async more => {
+      assist.chatView.value = makeView(more);
+      await flushPromises();
+    };
+
+    it('goes over the help, and leaves no gap when there is none', async () => {
+      show(makeView({ card: makeCard(), last: makeLast() }));
+      const ids = wrapper
+        .findAll('[data-test-id]')
+        .map(one => one.attributes('data-test-id'));
+      expect(ids.indexOf('live-assist-last')).toBeGreaterThan(-1);
+      expect(ids.indexOf('live-assist-last')).toBeLessThan(
+        ids.indexOf('live-assist-card')
+      );
+
+      await change({ id: 'chat:43', conversationId: 43 });
+      expect(find('last').exists()).toBe(false);
+    });
+
+    it('waits to come while the pointer is over what it would move', async () => {
+      show(makeView({ card: makeCard() }));
+      await point(true);
+      await change({ card: makeCard(), last: makeLast() });
+      expect(find('last').exists()).toBe(false);
+
+      await point(false);
+      expect(find('last').exists()).toBe(true);
+    });
+
+    it('does not wait in a conversation that has just been opened', async () => {
+      show(makeView());
+      await point(true);
+      await change({ id: 'chat:43', conversationId: 43, last: makeLast() });
+      expect(find('last').exists()).toBe(true);
+    });
+
+    it('takes what is new under the pointer too', async () => {
+      show(makeView({ last: makeLast({ lines: [] }) }));
+      await point(true);
+      await change({ last: makeLast() });
+      expect(find('last').text()).toContain('What we did');
+    });
+
+    it('goes when that visit ends, and the next one brings its own', async () => {
+      const card = makeCard();
+      show(makeView({ card, last: makeLast() }));
+      expect(find('last').text()).toContain('with Bruno');
+
+      // Whatever is pointed at: about another visit it would be wrong.
+      await point(true);
+      await change({ status: 'resolved' });
+      expect(find('last').exists()).toBe(false);
+      await change({ card });
+      expect(find('last').exists()).toBe(false);
+
+      await point(false);
+      const agent = { id: 9, name: 'Clara' };
+      await change({ card, last: makeLast({ id: 'chat:42', agent }) });
+      expect(find('last').text()).toContain('with Clara');
+    });
+
+    it('goes when the customer comes back to a chat that was never closed', async () => {
+      show(makeView({ last: makeLast() }));
+      await change({});
+      expect(find('last').exists()).toBe(false);
+    });
+
+    it('does not take a click that was for what was there before', async () => {
+      vi.useFakeTimers();
+      show(makeView({ card: makeCard() }));
+      await change({ card: makeCard(), last: makeLast() });
+      await find('use').trigger('click');
+      expect(assist.insert).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(500);
+      await find('use').trigger('click');
+      expect(assist.insert).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('marks the sentence that was chosen, and copying it is using it', async () => {
+    const say = ['First', 'Second'].map(text => ({
+      step: 'one',
+      text: both(text),
+    }));
+    const view = makeView({
+      kind: 'call',
+      card: makeCard({ say }),
+      task: makeTask('step', { say: both('Second'), insteadOf: 'before' }),
+    });
+    show(view);
+    const marks = wrapper
+      .findAll(byTestId('sentence'))
+      .map(one => one.find(byTestId('fitted')).exists());
+    expect(marks).toEqual([false, true]);
+
+    await wrapper.findAll(byTestId('copy'))[1].trigger('click');
+    expect(assist.use).toHaveBeenCalledExactlyOnceWith(view);
+    expect(assist.copy).toHaveBeenCalledWith('Second');
   });
 
   it('gives the team only to administrators', async () => {

@@ -3,6 +3,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
+import { isFitted } from 'dashboard/helper/liveAssist';
 import Checkbox from 'dashboard/components-next/checkbox/Checkbox.vue';
 import LiveAssistSentence from './LiveAssistSentence.vue';
 
@@ -58,6 +59,7 @@ const tick = done =>
       class="ms-6"
       :view="view"
       :text="say.text"
+      :is-fitted="isFitted(view, say.text)"
     />
   </li>
 </template>

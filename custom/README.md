@@ -1670,6 +1670,12 @@ de pruebas con el mismo secreto no pueda firmar por el de producción.
 `spec/custom/live_assist/token_spec.rb` tiene valores calculados fuera de Ruby;
 si se cambia el formato, hay que cambiarlo a la vez en el asistente.
 
+El de `panel` lleva en `inboxes` las bandejas en las que esa persona puede abrir
+**cualquier** conversación, según `ConversationPolicy`. Con eso el asistente decide si
+le cuenta lo que se habló en otra. Con un rol que solo deja ver las propias, o además
+las de nadie, va vacío. Un cambio de rol o de bandejas tarda hasta 30 minutos en
+llegar, lo que dura el token.
+
 ### El audio de una llamada
 
 1. El asistente dice si las llamadas de esa persona se pueden escuchar, haya o no
@@ -1693,8 +1699,10 @@ agente va recortado a 80 bytes.
   Rails con axios; al asistente se le habla con `fetch` y solo con ese token,
   porque los encabezados de axios llevan la sesión.
 - Pregunta como mucho una vez cada 2 segundos por pestaña, y cada 5 cuando nadie
-  mira. Al cambiar de conversación pregunta enseguida, pero adelantando el turno
-  siguiente, no agregando uno.
+  mira. Si el asistente avisa que está por tener algo nuevo (`soon`), vuelve a
+  preguntar en el pulso siguiente, nunca con otra pregunta en camino. Al cambiar de
+  conversación pregunta enseguida, pero adelantando el turno siguiente, no agregando
+  uno.
 - **Si el asistente no responde, no hay nada suyo en la pantalla y no es un
   error.** Si deja de responder, a los 12 segundos se avisa y el reloj sigue; a
   los 2 minutos lo que se sabía es viejo y desaparece. Pregunta cada vez menos,
@@ -1713,6 +1721,15 @@ agente va recortado a 80 bytes.
   pasos, qué no decir, lo que no puede faltar) es una línea por tema que se abre, y
   queda como la dejó cada agente (`is_live_assist_<nombre>_open` en sus
   preferencias). Los datos del contacto tienen que seguir a la vista arriba.
+- **La nota del último contacto** (`last`) va arriba de la sección: cuándo y cómo fue,
+  con quién y hasta tres líneas. Es solo de esta visita del cliente: si una respuesta
+  viene sin ella, se va. Si llega después que el resto, espera a que el puntero esté en
+  otra parte, para no mover lo que el agente está por pulsar.
+- **Entre varias frases aprobadas para el mismo momento, el asistente pone primero la
+  que mejor le va a este cliente** y dice en `insteadOf` qué había antes de todas.
+  Mientras el agente escribe, después de que usó la que estaba, o a los 3 segundos en
+  una llamada, no se cambia, tampoco la segunda vez, hasta que esa deja de ofrecerse.
+  La otra queda en la lista de los pasos.
 - El número del menú son clientes que esperan demasiado o a los que se les acaba el
   tiempo, y nada más. Un punto, sin número, es un consejo sin leer. En una ventana
   de menos de 768 px no están ni el menú ni la lista: ahí lo dice la fila, con la
