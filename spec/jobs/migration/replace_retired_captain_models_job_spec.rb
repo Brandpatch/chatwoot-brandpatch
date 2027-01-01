@@ -21,7 +21,7 @@ RSpec.describe Migration::ReplaceRetiredCaptainModelsJob, type: :job do
     )
   end
 
-  %w[gpt-5 gpt-5-mini-2025-08-07].each do |retired_model|
+  %w[gpt-5 gpt-5-mini-2025-08-07 gpt-4o].each do |retired_model|
     it "replaces the retired installation model #{retired_model} on the standard OpenAI endpoint" do
       set_installation_config('CAPTAIN_OPEN_AI_MODEL', retired_model)
 

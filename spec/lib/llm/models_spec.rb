@@ -44,6 +44,7 @@ RSpec.describe Llm::Models do
       closed_models = Migration::ReplaceRetiredCaptainModelsJob::RETIRED_MODELS.keys
 
       expect(described_class.models.keys & closed_models).to be_empty
+      expect(closed_models).not_to include(LlmConstants::DEFAULT_MODEL)
     end
 
     it 'has every default text model in the RubyLLM registry' do

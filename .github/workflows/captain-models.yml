@@ -1,0 +1,61 @@
+name: Chatwoot AI models
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/captain-models.yml'
+      - 'config/llm.yml'
+      - 'config/llm_models.json'
+      - 'lib/llm/**'
+      - 'lib/llm_constants.rb'
+      - 'lib/captain/**'
+      - 'enterprise/app/services/llm/**'
+      - 'enterprise/app/services/captain/**'
+      - 'app/jobs/migration/replace_retired_captain_models_job.rb'
+permissions:
+  contents: read
+jobs:
+  model-specs:
+    # Ruby 3.4.4 from .ruby-version has no prebuilt package on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_USERNAME: postgres
+      REDIS_URL: redis://127.0.0.1:6379
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      # The committed schema predates the newest migrations.
+      - name: Prepare isolated test database
+        run: bundle exec rails db:create db:schema:load db:migrate
+      - name: Check the models, what chooses them and what moves the saved ones
+        run: >-
+          bundle exec rspec spec/lib/llm spec/lib/captain spec/lib/integrations/llm_base_service_spec.rb spec/lib/integrations/llm_instrumentation_spec.rb
+          spec/config/ai_agents_spec.rb spec/jobs/migration/replace_retired_captain_models_job_spec.rb
+          spec/models/concerns/captain_featurable_spec.rb spec/models/account_spec.rb
+          spec/controllers/api/v1/accounts/captain/preferences_controller_spec.rb
+      - name: Check the services that ask a model
+        if: success() || failure()
+        run: >-
+          bundle exec rspec spec/enterprise/services/llm spec/enterprise/services/captain spec/enterprise/services/messages/audio_transcription_service_spec.rb
+          spec/enterprise/models/concerns/agentable_spec.rb spec/enterprise/models/enterprise/concerns/article_spec.rb
+          spec/enterprise/lib/captain/conversation_completion_service_spec.rb spec/enterprise/jobs/captain/conversation/response_builder_job_spec.rb

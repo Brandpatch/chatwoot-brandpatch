@@ -76,6 +76,14 @@ RSpec.describe Captain::Copilot::ChatService do
       described_class.new(assistant, config).generate_response('Hello')
     end
 
+    it 'uses the Copilot default ahead of the installation model' do
+      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-6-luna')
+
+      expect(RubyLLM).to receive(:chat).with(model: 'gpt-5.2').and_return(mock_chat)
+
+      described_class.new(assistant, config).generate_response('Hello')
+    end
+
     it 'adds user input to messages when present' do
       expect do
         service.generate_response('Hello')
