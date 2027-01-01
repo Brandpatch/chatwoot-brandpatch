@@ -98,6 +98,12 @@ RSpec.describe Captain::FollowUpService do
       end
     end
 
+    it 'asks to keep everything the agent did not ask to change' do
+      prompt = service.send(:build_follow_up_system_prompt, { 'event_name' => 'improve' })
+
+      expect(prompt).to include('Change only what the agent asks for', 'any signature exactly as in the previous result')
+    end
+
     it 'describes fix_spelling_grammar action' do
       session = { 'event_name' => 'fix_spelling_grammar' }
       prompt = service.send(:build_follow_up_system_prompt, session)

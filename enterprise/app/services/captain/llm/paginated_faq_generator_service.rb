@@ -116,6 +116,7 @@ class Captain::Llm::PaginatedFaqGeneratorService < Llm::LegacyBaseOpenAiService
   def build_chunk_parameters(start_page, end_page)
     {
       model: @model,
+      reasoning_effort: Llm::Models.reasoning_effort_for(@model),
       response_format: { type: 'json_object' },
       messages: [
         {
@@ -123,7 +124,7 @@ class Captain::Llm::PaginatedFaqGeneratorService < Llm::LegacyBaseOpenAiService
           content: build_user_content(start_page, end_page)
         }
       ]
-    }
+    }.compact
   end
 
   def build_user_content(start_page, end_page)

@@ -23,6 +23,7 @@ RSpec.describe Captain::Llm::ConversationFaqService do
     allow(Captain::Llm::EmbeddingService).to receive(:new).and_return(embedding_service)
     allow(RubyLLM).to receive(:chat).and_return(mock_chat)
     allow(mock_chat).to receive(:with_temperature).and_return(mock_chat)
+    allow(mock_chat).to receive(:with_thinking).and_return(mock_chat)
     allow(mock_chat).to receive(:with_params).and_return(mock_chat)
     allow(mock_chat).to receive(:with_instructions).and_return(mock_chat)
     allow(mock_chat).to receive(:ask).and_return(mock_response)
@@ -43,7 +44,7 @@ RSpec.describe Captain::Llm::ConversationFaqService do
       end
 
       it 'uses the conversation FAQ default ahead of the legacy global installation model' do
-        create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1-mini')
+        create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
 
         expect(RubyLLM).to receive(:chat).with(
           model: Llm::Models.default_model_for('conversation_faq_generation')
@@ -53,10 +54,10 @@ RSpec.describe Captain::Llm::ConversationFaqService do
       end
 
       it 'keeps account conversation FAQ model overrides ahead of the feature default' do
-        create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1')
-        conversation.account.update!(captain_models: { 'conversation_faq_generation' => 'gpt-4.1-mini' })
+        create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
+        conversation.account.update!(captain_models: { 'conversation_faq_generation' => 'gpt-6-luna' })
 
-        expect(RubyLLM).to receive(:chat).with(model: 'gpt-4.1-mini').and_return(mock_chat)
+        expect(RubyLLM).to receive(:chat).with(model: 'gpt-6-luna').and_return(mock_chat)
 
         described_class.new(captain_assistant, conversation).generate_suggestions
       end
@@ -203,9 +204,9 @@ RSpec.describe Captain::Llm::ConversationFaqService do
       end
 
       it 'uses the account model override for conversation FAQ matching' do
-        conversation.account.update!(captain_models: { 'conversation_faq_matching' => 'gpt-5-mini' })
+        conversation.account.update!(captain_models: { 'conversation_faq_matching' => 'gpt-5.1' })
 
-        expect(RubyLLM).to receive(:chat).with(model: 'gpt-5-mini').at_least(:once).and_return(mock_chat)
+        expect(RubyLLM).to receive(:chat).with(model: 'gpt-5.1').at_least(:once).and_return(mock_chat)
 
         service.generate_suggestions
       end

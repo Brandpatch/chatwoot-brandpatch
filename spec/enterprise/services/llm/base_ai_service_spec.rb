@@ -12,26 +12,26 @@ RSpec.describe Llm::BaseAiService do
 
   describe '#initialize' do
     it 'uses the installation model when no feature is provided' do
-      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1-nano')
+      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
 
-      expect(described_class.new.model).to eq('gpt-4.1-nano')
+      expect(described_class.new.model).to eq('gpt-5.1')
     end
 
     it 'uses the account override when feature context is provided' do
-      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1-nano')
+      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
       account.update!(captain_models: { 'assistant' => 'gpt-5.2' })
 
       expect(described_class.new(feature: 'assistant', account: account).model).to eq('gpt-5.2')
     end
 
     it 'uses the installation model when feature context has no account override' do
-      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1-nano')
+      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
 
-      expect(described_class.new(feature: 'assistant', account: account).model).to eq('gpt-4.1-nano')
+      expect(described_class.new(feature: 'assistant', account: account).model).to eq('gpt-5.1')
     end
 
     it 'uses the Captain V2 assistant default ahead of the installation model' do
-      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-4.1-nano')
+      create(:installation_config, name: 'CAPTAIN_OPEN_AI_MODEL', value: 'gpt-5.1')
       account.enable_features!('captain_integration_v2')
 
       expect(described_class.new(feature: 'assistant', account: account).model).to eq('gpt-5.2')
@@ -40,6 +40,22 @@ RSpec.describe Llm::BaseAiService do
 
     it 'uses the feature default when feature context has no account override or installation model' do
       expect(described_class.new(feature: 'assistant', account: account).model).to eq(Llm::Models.default_model_for('assistant'))
+    end
+  end
+
+  describe '#chat' do
+    it 'sends the temperature with reasoning off, and keeps both when other params are added' do
+      request = stub_request(:post, 'https://api.openai.com/v1/chat/completions').to_return(
+        status: 200,
+        body: { choices: [{ message: { role: 'assistant', content: '{}' } }] }.to_json,
+        headers: { 'Content-Type' => 'application/json' }
+      )
+
+      service.chat(temperature: 0.5).with_params(response_format: { type: 'json_object' }).ask('Hello')
+
+      expect(
+        request.with(body: hash_including(model: 'gpt-6-luna', temperature: 0.5, reasoning_effort: 'none', response_format: { type: 'json_object' }))
+      ).to have_been_requested
     end
   end
 

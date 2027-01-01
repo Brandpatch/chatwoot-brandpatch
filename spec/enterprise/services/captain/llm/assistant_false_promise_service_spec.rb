@@ -29,7 +29,7 @@ RSpec.describe Captain::Llm::AssistantFalsePromiseService do
     end
 
     it 'uses the detector model even when the assistant feature model is overridden' do
-      account.update!(captain_models: { 'assistant' => 'gpt-5-mini' })
+      account.update!(captain_models: { 'assistant' => 'gpt-5.1' })
 
       expect(RubyLLM).to receive(:chat).with(model: 'gpt-5.2').and_return(mock_chat)
       allow(mock_chat).to receive(:ask).and_return(mock_response)

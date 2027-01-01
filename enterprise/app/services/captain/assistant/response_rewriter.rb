@@ -63,12 +63,14 @@ class Captain::Assistant::ResponseRewriter
 
   def runner
     @runner ||= begin
+      model = @assistant.agent_model
       agent = Agents::Agent.new(
         name: AGENT_NAME,
         instructions: INSTRUCTIONS,
-        model: @assistant.agent_model,
+        model: model,
         temperature: 0,
-        response_schema: Captain::ResponseSchema
+        response_schema: Captain::ResponseSchema,
+        params: { reasoning_effort: Llm::Models.reasoning_effort_for(model) }.compact
       )
       Agents::Runner.with_agents(agent).tap { |runner| install_instrumentation(runner) }
     end
