@@ -19,7 +19,9 @@ class Llm::BaseAiService
   end
 
   def chat(model: @model, temperature: @temperature)
-    RubyLLM.chat(model: model).with_temperature(temperature)
+    llm_chat = RubyLLM.chat(model: model).with_temperature(temperature)
+    effort = Llm::Models.reasoning_effort_for(model)
+    effort ? llm_chat.with_thinking(effort: effort) : llm_chat
   end
 
   private

@@ -21,6 +21,7 @@ RSpec.describe Captain::Onboarding::WebsiteAnalyzerService do
     allow(Captain::Tools::SimplePageCrawlService).to receive(:new).and_return(mock_crawler)
     allow(RubyLLM).to receive(:chat).and_return(mock_chat)
     allow(mock_chat).to receive(:with_temperature).and_return(mock_chat)
+    allow(mock_chat).to receive(:with_thinking).and_return(mock_chat)
     allow(mock_chat).to receive(:with_params).and_return(mock_chat)
     allow(mock_chat).to receive(:with_instructions).and_return(mock_chat)
     allow(mock_chat).to receive(:ask).and_return(mock_response)
@@ -46,6 +47,12 @@ RSpec.describe Captain::Onboarding::WebsiteAnalyzerService do
           website_url: website_url,
           favicon_url: 'https://example.com/favicon.ico'
         )
+      end
+
+      it 'limits the answer with the parameter that GPT-6 models accept' do
+        expect(mock_chat).to receive(:with_params)
+          .with(response_format: { type: 'json_object' }, max_completion_tokens: 1000).and_return(mock_chat)
+        service.analyze
       end
 
       it 'uses low temperature for deterministic analysis' do

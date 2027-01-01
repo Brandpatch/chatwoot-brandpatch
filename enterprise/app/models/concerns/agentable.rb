@@ -4,13 +4,15 @@ module Concerns::Agentable
   DEFAULT_TEMPERATURE = 0.5
 
   def agent
+    model = agent_model
     Agents::Agent.new(
       name: agent_name,
       instructions: ->(context) { agent_instructions(context) },
       tools: agent_tools,
-      model: agent_model,
+      model: model,
       temperature: temperature.presence&.to_f || DEFAULT_TEMPERATURE,
-      response_schema: agent_response_schema
+      response_schema: agent_response_schema,
+      params: { reasoning_effort: Llm::Models.reasoning_effort_for(model) }.compact
     )
   end
 

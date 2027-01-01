@@ -7,6 +7,9 @@ Rails.application.config.after_initialize do
   model = InstallationConfig.find_by(name: 'CAPTAIN_OPEN_AI_MODEL')&.value.presence || LlmConstants::DEFAULT_MODEL
   api_endpoint = InstallationConfig.find_by(name: 'CAPTAIN_OPEN_AI_ENDPOINT')&.value || LlmConstants::OPENAI_API_ENDPOINT
 
+  # RubyLLM reads its model list once, on first use, and the list inside the gem does not know newer models.
+  RubyLLM.config.model_registry_file = Rails.root.join('config/llm_models.json').to_s
+
   if api_key.present?
     Agents.configure do |config|
       config.openai_api_key = api_key

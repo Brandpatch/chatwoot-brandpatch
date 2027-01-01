@@ -37,6 +37,11 @@ module Llm::Models
       model_config(model_name)&.dig('provider')
     end
 
+    # GPT-6 models reason unless told not to, and then reject temperature and tools in Chat Completions.
+    def reasoning_effort_for(model_name)
+      model_config(model_name)&.dig('reasoning_effort')
+    end
+
     def feature_config(feature_key)
       feature = features[feature_key.to_s]
       return nil unless feature

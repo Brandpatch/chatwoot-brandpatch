@@ -74,6 +74,14 @@ RSpec.describe Captain::Llm::PaginatedFaqGeneratorService do
         expect(faqs.first['question']).to eq('What is this document about?')
       end
 
+      it 'asks the default model with reasoning off' do
+        expect(openai_client).to receive(:chat).with(
+          parameters: hash_including(model: 'gpt-6-luna', reasoning_effort: 'none')
+        ).and_return(empty_response)
+
+        service.generate
+      end
+
       it 'stops when no more content' do
         allow(openai_client).to receive(:chat).and_return(empty_response)
 

@@ -245,7 +245,7 @@ RSpec.describe Captain::Conversation::ResponseBuilderJob, type: :job do
           allow(mock_action_classifier_service).to receive(:classify).and_return({
                                                                                    'action' => 'handoff',
                                                                                    'action_reason' => 'explicit_human_request',
-                                                                                   'model' => 'gpt-4.1'
+                                                                                   'model' => 'gpt-6-luna'
                                                                                  })
 
           expect(Captain::Llm::AssistantFalsePromiseService).not_to receive(:new)
@@ -275,7 +275,7 @@ RSpec.describe Captain::Conversation::ResponseBuilderJob, type: :job do
           ).and_return({
                          'action' => 'continue',
                          'action_reason' => 'general_product_question',
-                         'model' => 'gpt-4.1'
+                         'model' => 'gpt-6-luna'
                        })
 
           described_class.perform_now(conversation, assistant)
@@ -289,7 +289,7 @@ RSpec.describe Captain::Conversation::ResponseBuilderJob, type: :job do
           allow(mock_action_classifier_service).to receive(:classify).and_return({
                                                                                    'action' => 'handoff',
                                                                                    'action_reason' => 'explicit_human_request',
-                                                                                   'model' => 'gpt-4.1'
+                                                                                   'model' => 'gpt-6-luna'
                                                                                  })
 
           described_class.perform_now(conversation, assistant)

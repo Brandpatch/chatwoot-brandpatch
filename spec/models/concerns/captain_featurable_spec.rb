@@ -61,16 +61,16 @@ RSpec.describe CaptainFeaturable do
     context 'when models are explicitly configured' do
       before do
         account.update!(captain_models: {
-                          'editor' => 'gpt-4.1-mini',
+                          'editor' => 'gpt-5.2',
                           'assistant' => 'gpt-5.1',
-                          'label_suggestion' => 'gpt-4.1-nano'
+                          'label_suggestion' => 'gemini-3-flash'
                         })
       end
 
       it 'returns configured models for configured features' do
-        expect(account.captain_editor_model).to eq('gpt-4.1-mini')
+        expect(account.captain_editor_model).to eq('gpt-5.2')
         expect(account.captain_assistant_model).to eq('gpt-5.1')
-        expect(account.captain_label_suggestion_model).to eq('gpt-4.1-nano')
+        expect(account.captain_label_suggestion_model).to eq('gemini-3-flash')
       end
 
       it 'returns default models for unconfigured features' do
@@ -114,7 +114,7 @@ RSpec.describe CaptainFeaturable do
     end
 
     it 'model methods use the same logic as captain_preferences[:models]' do
-      account.update!(captain_models: { 'editor' => 'gpt-4.1-mini', 'assistant' => 'gpt-5.2' })
+      account.update!(captain_models: { 'editor' => 'gpt-5.2', 'assistant' => 'gpt-5.2' })
       prefs = account.captain_preferences
 
       Llm::Models.feature_keys.each do |feature_key|
