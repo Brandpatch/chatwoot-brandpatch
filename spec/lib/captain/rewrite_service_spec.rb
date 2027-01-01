@@ -40,6 +40,17 @@ RSpec.describe Captain::RewriteService do
     end
   end
 
+  it 'asks for a clear change of tone' do
+    service = described_class.new(account: account, content: content, operation: 'friendly', conversation_display_id: conversation.display_id)
+
+    expect(service).to receive(:make_api_call) do |args|
+      expect(args[:messages][0][:content]).to include('Apply the tone clearly')
+      { message: 'Friendly text' }
+    end
+
+    service.perform
+  end
+
   describe 'tone rewrite methods' do
     let(:tone_prompt_template) { 'Rewrite in {{ tone }} tone' }
 

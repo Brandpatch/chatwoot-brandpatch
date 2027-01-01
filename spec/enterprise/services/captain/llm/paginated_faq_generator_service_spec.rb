@@ -82,6 +82,15 @@ RSpec.describe Captain::Llm::PaginatedFaqGeneratorService do
         service.generate
       end
 
+      it 'asks for FAQs from a document shorter than the page range' do
+        expect(openai_client).to receive(:chat) do |parameters:|
+          expect(parameters[:messages].to_json).to include('even if the document ends before the expected page count')
+          empty_response
+        end
+
+        service.generate
+      end
+
       it 'stops when no more content' do
         allow(openai_client).to receive(:chat).and_return(empty_response)
 
