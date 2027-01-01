@@ -40,7 +40,8 @@ RSpec.describe Voice::OutboundCallBuilder do
         voice_message = call.conversation.messages.voice_calls.last
         expect(call.message_id).to eq(voice_message.id)
         expect(voice_message.message_type).to eq('outgoing')
-        expect(voice_message.call).to eq(call)
+        # The message gives the same row as a Custom::Call.
+        expect(voice_message.call.id).to eq(call.id)
       end
     end
 
