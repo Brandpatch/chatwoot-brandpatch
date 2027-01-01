@@ -18,6 +18,11 @@ module Llm::FeatureRouter
       }
     end
 
+    def standard_openai_endpoint?
+      endpoint = InstallationConfig.find_by(name: 'CAPTAIN_OPEN_AI_ENDPOINT')&.value
+      endpoint.blank? || endpoint.chomp('/') == LlmConstants::OPENAI_API_ENDPOINT
+    end
+
     private
 
     def model_and_source(account, feature_key)

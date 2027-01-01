@@ -40,6 +40,12 @@ RSpec.describe Llm::Models do
   end
 
   describe '.models' do
+    it 'offers no model that OpenAI has closed or is about to close' do
+      closed_models = Migration::ReplaceRetiredCaptainModelsJob::RETIRED_MODELS.keys
+
+      expect(described_class.models.keys & closed_models).to be_empty
+    end
+
     it 'has every default text model in the RubyLLM registry' do
       registry = JSON.parse(Rails.root.join('config/llm_models.json').read).pluck('id')
       text_models = described_class.features.except('audio_transcription').values.pluck('default').uniq
