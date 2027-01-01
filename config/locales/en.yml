@@ -96,6 +96,7 @@ en:
       call_already_accepted: '%{agent_name} is already handling the call.'
       call_already_ended: 'This call has already ended.'
       call_with_ai: 'The AI is answering this call. It will ring an agent if the caller asks for a person.'
+      not_practice_customer: 'This inbox is only for practice calls. Call this contact from another inbox.'
     assignment_policy:
       not_found: Assignment policy not found
     attachments:

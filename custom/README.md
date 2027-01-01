@@ -737,6 +737,39 @@ los exámenes; no hay pantalla en Chatwoot. Se guarda en `accounts.settings`
 - Sí puede llamar, practicar en la bandeja Training y terminar los chats que
   ya tiene abiertos.
 
+### Bandeja Training: solo clientes de práctica
+
+Una bandeja Training (`Channel::TwilioSms#training?`) existe para llamar a
+clientes de práctica, que son computadoras. Solo se puede llamar desde ella a
+un contacto que tenga la etiqueta `practice-customer`
+(`Custom::Voice::PracticeCallsOnly::PRACTICE_LABEL`). A cualquier otro se le
+niega antes de crear o marcar nada, con un 409 y un aviso en el idioma de la
+página.
+
+**Orden para publicar.** Si se publica antes de etiquetar, nadie puede
+practicar.
+
+1. Crear la etiqueta `practice-customer` en Ajustes → Etiquetas.
+2. Ponerla en cada contacto de práctica (en el contacto, no en la conversación).
+3. Filtrar los contactos por esa etiqueta y comprobar que están todos.
+4. Publicar. Después, probar desde la bandeja Training: un contacto de práctica
+   debe sonar, y uno con tu propio número y sin la etiqueta debe dar el aviso.
+
+Un contacto de práctica nuevo necesita la etiqueta antes de su primera llamada.
+No renombrar ni borrar la etiqueta: el nombre está fijo en el código.
+
+- La regla está en un solo módulo, que va delante de los dos constructores de
+  llamadas salientes: el nuestro, que usan el botón del contacto, el de la
+  conversación, «Llamar de vuelta», la API y el marcador, y el de Enterprise, cuyo
+  endpoint (`/api/v1/.../contacts/:id/call`) sigue abierto a quien tenga una
+  clave de API. El marcador y las devoluciones de la IA ya dejaban fuera estas
+  bandejas. Las llamadas de WhatsApp Cloud van por otro tipo de canal, que no
+  puede ser Training.
+- Una práctica en curso no se toca: la etiqueta solo se mira al empezar a llamar.
+- En las demás bandejas no cambia nada, y la etiqueta ni se consulta.
+- Evita errores, no abusos: un agente que puede editar contactos puede poner la
+  etiqueta o cambiar el número de un contacto que ya la tiene.
+
 ### Devolución de llamada por interrupción
 
 La opción `ai_drop_return_brandpatch` viene apagada. Requiere también
@@ -1026,6 +1059,7 @@ del número, para las **entrantes**. Se necesitan las dos.
 | `custom/app/finders/custom/call_finder.rb` | Filtrado y paginación del listado |
 | `custom/app/services/custom/voice/inbound_call_builder.rb` | Crea contacto, conversación y llamada para una entrante |
 | `custom/app/services/custom/voice/outbound_call_builder.rb` | Lo mismo para una saliente |
+| `custom/app/services/custom/voice/practice_calls_only.rb` | Desde una bandeja Training, solo llamadas a clientes de práctica |
 | `custom/app/services/custom/voice/call_router.rb` | Elige el siguiente agente elegible |
 | `custom/app/services/custom/voice/call_escalation_service.rb` | Pasa el turno al siguiente agente o manda a cola |
 | `custom/app/services/custom/voice/ring_attempt_tracker.rb` | Abre y cierra los turnos de timbre |
