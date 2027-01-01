@@ -3,6 +3,8 @@
 module Custom
   module Voice
     class OutboundCallBuilder
+      prepend PracticeCallsOnly
+
       attr_reader :account, :inbox, :user, :contact
 
       def self.perform!(**)
