@@ -82,8 +82,8 @@ importers:
         specifier: ^8.20.5
         version: 8.20.5(vue@3.5.12(typescript@5.6.2))
       '@twilio/voice-sdk':
-        specifier: ^2.12.4
-        version: 2.17.0
+        specifier: ^2.19.2
+        version: 2.19.2
       '@vitejs/plugin-vue':
         specifier: ^5.2.4
         version: 5.2.4(vite@6.4.2(@types/node@22.7.0)(jiti@1.21.6)(lightningcss@1.32.0)(sass@1.79.3)(terser@5.33.0)(yaml@2.8.2))(vue@3.5.12(typescript@5.6.2))
@@ -1361,8 +1361,8 @@ packages:
   '@twilio/voice-errors@1.7.0':
     resolution: {integrity: sha512-9TvniWpzU0iy6SYFAcDP+HG+/mNz2yAHSs7+m0DZk86lE+LoTB6J/ZONTPuxXrXWi4tso/DulSHuA0w7nIQtGg==}
 
-  '@twilio/voice-sdk@2.17.0':
-    resolution: {integrity: sha512-dAqAfQ59xexKdVi6U1TJAKlf6aDySAinjMvXrNdAFJDzSWJ5SNh49ITxdaKR2vaUdxTc7ncFgGVeI72W2dWHjg==}
+  '@twilio/voice-sdk@2.19.2':
+    resolution: {integrity: sha512-zD7KLRUtpCKSphIWNHkhGv7+36vFRcvTdq45U0JiDM6EuPWo9hfh9lZlW/ea+J0QhPXMNv+4TrkpFRNHljmrIA==}
     engines: {node: '>= 12'}
 
   '@types/estree@1.0.8':
@@ -6004,7 +6004,7 @@ snapshots:
 
   '@twilio/voice-errors@1.7.0': {}
 
-  '@twilio/voice-sdk@2.17.0':
+  '@twilio/voice-sdk@2.19.2':
     dependencies:
       '@twilio/voice-errors': 1.7.0
       '@types/events': 3.0.3
