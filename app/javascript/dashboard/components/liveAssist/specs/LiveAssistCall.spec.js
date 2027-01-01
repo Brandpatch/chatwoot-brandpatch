@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { withFullI18n } from 'test-i18n';
 import LiveAssistAPI from 'dashboard/api/liveAssist';
+import CallInterpreter from 'dashboard/components/callInterpreter/CallInterpreter.vue';
+import { useCallInterpreterStore } from 'dashboard/stores/callInterpreter';
 import LiveAssistHelp from '../LiveAssistHelp.vue';
 import { byTestId, makeAssist, makeView, stubs } from './support';
 
@@ -251,6 +253,23 @@ describe('LiveAssistHelp in a call', () => {
   ])('has no box to write %s', async (_name, more) => {
     await show(makeCall(more));
     expect(find('how').exists()).toBe(false);
+  });
+
+  it('leaves what the customer said to the interpreter', async () => {
+    const interpreter = useCallInterpreterStore();
+    await show(makeCall());
+    expect(find('said').exists()).toBe(true);
+    expect(wrapper.findComponent(CallInterpreter).exists()).toBe(false);
+
+    // It is here only while the widget of the call is small.
+    interpreter.$patch({ status: 'open', isWidgetMinimized: true });
+    await flushPromises();
+    expect(find('said').exists()).toBe(false);
+    expect(wrapper.findComponent(CallInterpreter).exists()).toBe(true);
+
+    interpreter.status = 'paused';
+    await flushPromises();
+    expect(find('said').exists()).toBe(true);
   });
 
   it('has nothing of this with a service of before', async () => {

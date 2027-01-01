@@ -13,13 +13,18 @@ module Custom
       # its customer is dialled: the agent joins first, and the dial happens on
       # their participant-join. Until then there is no Twilio SID, so the call
       # takes a placeholder for good. See Custom::Call#dialer?.
-      def initialize(account:, inbox:, user:, contact:, conversation: nil, dialer: nil) # rubocop:disable Metrics/ParameterLists
+      #
+      # by_hand is given only when somebody pressed the button in the dashboard.
+      # The same endpoint also takes an API key, and then nobody knows whether a
+      # person or a program is dialling. See Custom::LiveAssist::CallStream.
+      def initialize(account:, inbox:, user:, contact:, conversation: nil, dialer: nil, by_hand: false) # rubocop:disable Metrics/ParameterLists
         @account = account
         @inbox = inbox
         @user = user
         @contact = contact
         @existing_conversation = conversation
         @dialer = dialer
+        @by_hand = by_hand
       end
 
       def perform!
@@ -81,7 +86,8 @@ module Custom
           direction: :outgoing,
           status: 'ringing',
           provider_call_id: call_sid,
-          meta: { 'initiated_at' => Time.zone.now.to_i, 'caller_id' => @caller_id, 'dialer' => @dialer }.compact
+          meta: { 'initiated_at' => Time.zone.now.to_i, 'caller_id' => @caller_id, 'dialer' => @dialer,
+                  'dialled_by_hand' => @by_hand || nil }.compact
         )
         call.update!(conference_sid: call.default_conference_sid)
         call

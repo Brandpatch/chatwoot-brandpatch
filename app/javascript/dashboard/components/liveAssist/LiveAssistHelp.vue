@@ -7,9 +7,11 @@ import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistClear } from 'dashboard/composables/useLiveAssistClear';
 import { useLiveAssistTranslation } from 'dashboard/composables/useLiveAssistTranslation';
+import { useCallInterpreterStore } from 'dashboard/stores/callInterpreter';
 import { isMine } from 'dashboard/helper/liveAssist';
 import { checksOf, isOver } from 'dashboard/helper/liveAssistView';
 import Button from 'dashboard/components-next/button/Button.vue';
+import CallInterpreter from 'dashboard/components/callInterpreter/CallInterpreter.vue';
 import LiveAssistCard from './LiveAssistCard.vue';
 import LiveAssistChecks from './LiveAssistChecks.vue';
 import LiveAssistClock from './LiveAssistClock.vue';
@@ -30,9 +32,14 @@ const isTheirs = computed(() => isMine(props.view, me.value));
 const canSpeak = computed(() => isTheirs.value && !isOver(props.view));
 const isCall = computed(() => props.view.kind === 'call');
 
-// A service of before this does not say what the customer said.
+// A service of before this does not say what the customer said. The interpreter
+// says it itself, sooner.
+const interpreter = useCallInterpreterStore();
 const hasSaid = computed(
-  () => isForeign(props.view) && !!props.view.said?.length
+  () =>
+    isForeign(props.view) &&
+    !!props.view.said?.length &&
+    interpreter.status !== 'open'
 );
 
 const attendedBy = computed(() => {
@@ -117,6 +124,9 @@ const ignoreIfJustMoved = useJustMoved(() => {
       {{ t('LIVE_ASSIST.STATES.CUT') }}
     </p>
     <LiveAssistClock :view="view" :can-speak="canSpeak" />
+    <CallInterpreter
+      v-if="isCall && canSpeak && interpreter.isWidgetMinimized"
+    />
     <LiveAssistSaid v-if="hasSaid" :view="view" />
     <LiveAssistHowToSay v-if="isCall && canClear && canSpeak" :view="view" />
     <div

@@ -1685,6 +1685,19 @@ llegar, lo que dura el token.
    pierna del agente**, `<Start><Stream track="both_tracks">` con el token. La
    pista `inbound` es el agente y la `outbound` lo que el agente oye.
 3. La pierna del cliente nunca lleva el stream, aunque mande el parámetro.
+4. El token dice en `automatic` quién marcó: `true` si fue una máquina, `false` si
+   fue una persona o si llamó el cliente, y `null` si no se sabe.
+
+| `automatic` | Llamada | De dónde sale |
+|---|---|---|
+| `true` | El marcador automático y sus devoluciones | `meta['dialer']`, o el id `dialer-…` |
+| `true` | La IA de voz devuelve una llamada, también cuando la pasa a un agente y queda como entrante | `meta['ai_callback_source_id']` |
+| `false` | El cliente llamó | `meta['conversation_created']`, que solo escribe `InboundCallBuilder` |
+| `false` | Un agente apretó el botón de llamar | `meta['dialled_by_hand']` |
+| `null` | Alguien o algo pidió la llamada con un `api_access_token`, o la llamada no lleva ninguna de esas marcas | |
+
+Las marcas se escriben al crear la llamada y nadie las quita. **Si se agrega otra
+forma de marcar, tiene que llevar la suya**; mientras no la lleve, sale `null`.
 
 Cualquier error queda en el log como `LIVE_ASSIST_STREAM_FAILED`. Twilio acepta
 menos de 500 caracteres por parámetro, contando el nombre: por eso el nombre del

@@ -7,6 +7,9 @@ class Custom::LiveAssist::CallStream
   # Twilio takes less than 500 characters per parameter, name included. The
   # rest of the token has a known size; the name is the only part that does not.
   NAME_BYTES = 80
+  # What a call that a machine dialled carries from the moment it is created: the
+  # auto-dialer, its returns included, and the voice AI calling back.
+  MACHINE_KEYS = %w[dialer ai_callback_source_id].freeze
 
   # identity is the one TokenService signed into the agent's browser token.
   pattr_initialize [:call!, :identity!, :leg_sid!]
@@ -39,9 +42,26 @@ class Custom::LiveAssist::CallStream
       call: call.provider_call_id,
       leg: leg_sid,
       direction: call.direction,
-      language: call.language.presence || call.conversation.language,
+      automatic: automatic,
+      language: language,
       exp: TOKEN_TTL.from_now.to_i
     )
+  end
+
+  # Whether a machine dialled this call: true, false, or nil when the call does
+  # not say. The direction does not tell: AiHandoff turns a call that the voice AI
+  # dialled into an incoming one when it reaches an agent. So false needs a proof
+  # too: what InboundCallBuilder, and nobody else, writes on a call that arrives,
+  # or the mark of a person who pressed the button.
+  def automatic
+    marks = call.meta.to_h.keys
+    return true if marks.intersect?(MACHINE_KEYS) || call.provider_call_id.start_with?('dialer-')
+
+    false if marks.include?(call.incoming? ? 'conversation_created' : 'dialled_by_hand')
+  end
+
+  def language
+    call.language.presence || call.conversation.language
   end
 
   def agent
