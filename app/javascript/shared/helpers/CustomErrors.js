@@ -17,7 +17,7 @@ export class DuplicateContactException extends Error {
 }
 export class ExceptionWithMessage extends Error {
   constructor(data) {
-    super('ERROR_WITH_MESSAGE');
+    super(typeof data === 'string' ? data : 'ERROR_WITH_MESSAGE');
     this.data = data;
     this.name = 'ExceptionWithMessage';
   }
