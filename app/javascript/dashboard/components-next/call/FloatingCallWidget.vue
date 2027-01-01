@@ -24,6 +24,8 @@ import { isLocalCall } from 'dashboard/helper/voice';
 import CallCard from 'dashboard/components-next/call/CallCard.vue';
 // [brandpatch] Live assistant
 import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
+import CallInterpreter from 'dashboard/components/callInterpreter/CallInterpreter.vue';
+import { useCallInterpreterStore } from 'dashboard/stores/callInterpreter';
 import MinimizedCallBubble from 'dashboard/components-next/call/MinimizedCallBubble.vue';
 import NextButton from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
@@ -170,6 +172,28 @@ watch(
     // A call the agent has not seen yet must not stay hidden behind the pill.
     if (count > previous) isMinimized.value = false;
     reclamp();
+  }
+);
+
+// [brandpatch] Neither must a wrong number of the interpreter, or that it stopped.
+const interpreter = useCallInterpreterStore();
+watch(
+  isMinimized,
+  value => {
+    interpreter.isWidgetMinimized = value;
+  },
+  { immediate: true }
+);
+watch(
+  () => interpreter.isUrgent,
+  isUrgent => {
+    if (isUrgent) isMinimized.value = false;
+  }
+);
+watch(
+  () => interpreter.warnings.length,
+  (count, before) => {
+    if (count > before) isMinimized.value = false;
   }
 );
 
@@ -551,10 +575,15 @@ onBeforeUnmount(() => {
         @go-to-conversation="goToConversation(call)"
       />
 
-      <!-- [brandpatch] Live assistant, on the side where it does not move the
-           button to hang up, unless the widget is at the edge of the window -->
-      <div class="empty:hidden" :class="{ 'order-last': hasCustomPosition }">
+      <!-- [brandpatch] Live assistant and interpreter, on the side where they do
+           not move the button to hang up, unless the widget is at the edge of the
+           window -->
+      <div
+        class="flex flex-col gap-3 max-h-[calc(100vh-14.5rem)] empty:hidden"
+        :class="{ 'order-last': hasCustomPosition }"
+      >
         <LiveAssistNow in-widget />
+        <CallInterpreter in-widget />
       </div>
 
       <!-- Main Call Widget -->

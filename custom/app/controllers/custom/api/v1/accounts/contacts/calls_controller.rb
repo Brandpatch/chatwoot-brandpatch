@@ -18,7 +18,8 @@ module Custom
                 inbox: voice_inbox,
                 user: Current.user,
                 contact: contact,
-                conversation: existing_conversation
+                conversation: existing_conversation,
+                by_hand: !authenticate_by_access_token?
               )
 
               render json: {

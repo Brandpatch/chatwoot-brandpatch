@@ -1,8 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createStore } from 'vuex';
+import { createPinia, setActivePinia } from 'pinia';
 import { LocalStorage } from 'shared/helpers/localStorage';
 import { LOCAL_STORAGE_KEYS } from 'dashboard/constants/localStorage';
 import LiveAssistNow from 'dashboard/components/liveAssist/LiveAssistNow.vue';
+import CallInterpreter from 'dashboard/components/callInterpreter/CallInterpreter.vue';
+import { useCallInterpreterStore } from 'dashboard/stores/callInterpreter';
 import FloatingCallWidget from '../FloatingCallWidget.vue';
 
 vi.mock('vue-router', () => ({
@@ -43,7 +46,12 @@ describe('the live assistant in the FloatingCallWidget', () => {
           }),
         ],
         mocks: { $t: key => key },
-        stubs: { CallCard: true, LiveAssistNow: true, Icon: true },
+        stubs: {
+          CallCard: true,
+          CallInterpreter: true,
+          LiveAssistNow: true,
+          Icon: true,
+        },
       },
     });
     await flushPromises();
@@ -52,6 +60,7 @@ describe('the live assistant in the FloatingCallWidget', () => {
     wrapper.findComponent(LiveAssistNow).element.parentElement;
 
   beforeEach(() => {
+    setActivePinia(createPinia());
     vi.stubGlobal('Audio', function Audio() {
       this.pause = () => {};
     });
@@ -100,5 +109,41 @@ describe('the live assistant in the FloatingCallWidget', () => {
     await flushPromises();
     expect(wrapper.vm.position).toEqual({ x: 100, y: 500 });
     expect(LocalStorage.get(POSITION)).toEqual({ x: 100, y: 500 });
+  });
+
+  it('opens when the interpreter has something that cannot wait', async () => {
+    await mountWidget();
+    const interpreter = useCallInterpreterStore();
+    const isInside = () => wrapper.findComponent(CallInterpreter).exists();
+    const minimize = async () => {
+      await wrapper.find('button').trigger('click');
+      expect(isInside()).toBe(false);
+      expect(interpreter.isWidgetMinimized).toBe(true);
+    };
+    await minimize();
+    interpreter.status = 'open';
+    await flushPromises();
+    expect(isInside()).toBe(false);
+
+    const warn = async key => {
+      const warning = { key, lane: 'agent', said: ['50'], heard: ['15'] };
+      interpreter.warnings = [...interpreter.warnings, warning];
+      await flushPromises();
+    };
+    await warn('one');
+    expect(isInside()).toBe(true);
+    expect(interpreter.isWidgetMinimized).toBe(false);
+
+    // Also when there was one already.
+    await minimize();
+    await warn('two');
+    expect(isInside()).toBe(true);
+
+    interpreter.warnings = [];
+    await flushPromises();
+    await minimize();
+    interpreter.status = 'lost';
+    await flushPromises();
+    expect(isInside()).toBe(true);
   });
 });
