@@ -154,6 +154,22 @@ describe('LiveAssistClear', () => {
     vi.useRealTimers();
   });
 
+  it('tells the assistant whether there is something in the box', async () => {
+    await show({ signature: true });
+    expect(assist.setWriting).toHaveBeenLastCalledWith(false);
+    await write(SIGNATURE);
+    expect(assist.setWriting).toHaveBeenLastCalledWith(false);
+    await write(DRAFT + SIGNATURE);
+    expect(assist.setWriting).toHaveBeenLastCalledWith(true);
+    await write('');
+    expect(assist.setWriting).toHaveBeenLastCalledWith(false);
+
+    await write(DRAFT);
+    wrapper.unmount();
+    expect(assist.setWriting).toHaveBeenLastCalledWith(false);
+    await show();
+  });
+
   it('says how the customer gets what is written, and what it means', async () => {
     await show({ signature: true });
     await askFor(DRAFT + SIGNATURE);

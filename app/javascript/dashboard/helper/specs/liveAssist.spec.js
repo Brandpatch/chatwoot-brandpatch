@@ -3,10 +3,13 @@ import {
   applyMark,
   clocksOf,
   clockText,
+  daysBetween,
+  isFitted,
   isMine,
   nextOffset,
   pollEvery,
   replaceView,
+  settledView,
   situationOf,
   stepsNow,
   timerAt,
@@ -106,6 +109,13 @@ describe('liveAssist helper', () => {
     expect(pollEvery({ isShown: false, silence: 0 })).toBe(5000);
     expect(pollEvery({ isShown: true, silence: 13 * SECOND })).toBe(5000);
     expect(pollEvery({ isShown: true, silence: 2 * MINUTE })).toBe(30000);
+  });
+
+  it('asks more often while something is about to be ready, and only then', () => {
+    const soon = { isShown: true, silence: 0, isSoon: true };
+    expect(pollEvery(soon)).toBe(450);
+    expect(pollEvery({ ...soon, isShown: false })).toBe(5000);
+    expect(pollEvery({ ...soon, silence: 13 * SECOND })).toBe(5000);
   });
 
   it('knows a view of this agent from the one of somebody else', () => {
@@ -228,6 +238,104 @@ describe('liveAssist helper', () => {
       expect(ids(cardOf(steps.slice(0, 4)))).toEqual(['one']);
       expect(ids(cardOf(steps, { over: true }))).toEqual([]);
     });
+  });
+
+  describe('the sentence that fits best', () => {
+    const sayOf = es => ({ step: 'one', text: { es, en: es } });
+    const taskOf = (key, es, more = {}) => ({
+      key,
+      say: es && { es, en: es },
+      ...more,
+    });
+    const withSay = (says, task) =>
+      viewOf({ card: { id: 'card', say: says.map(sayOf) }, task });
+    const says = ({ card }) => card.say.map(({ text }) => text.es);
+    const approved = withSay(['A', 'B'], taskOf('a', 'A'));
+    const chosen = withSay(['B', 'A'], taskOf('b', 'B', { insteadOf: 'a' }));
+
+    it('comes in the place of the task, and the rest stays where it was', () => {
+      const view = settledView(chosen, { shown: approved, used: null });
+      expect(view.task).toEqual(chosen.task);
+      expect(says(view)).toEqual(['A', 'B']);
+    });
+
+    it('stays out once the agent has used the one that was there', () => {
+      const next = { shown: approved, used: approved };
+      expect(settledView(chosen, next).task).toEqual(approved.task);
+      // Until there is something else to do.
+      const other = withSay(['C'], taskOf('c', 'C'));
+      expect(settledView(other, next)).toEqual(other);
+      // The one of another conversation says nothing about this one.
+      const elsewhere = { ...approved, id: 'chat:1:43' };
+      const { task } = settledView(chosen, { shown: null, used: elsewhere });
+      expect(task).toEqual(chosen.task);
+    });
+
+    describe('when it changes more than once', () => {
+      // The three are for the same moment, and `insteadOf` is always the first.
+      const NAMES = ['A', 'B', 'C'];
+      const third = withSay(NAMES, taskOf('c', 'C', { insteadOf: 'a' }));
+      const onScreen = { shown: chosen, used: chosen };
+      const taskNow = (view, state) => settledView(view, state).task;
+
+      it('stays out too, also when the first one comes back', () => {
+        expect(taskNow(third, onScreen)).toEqual(chosen.task);
+        const first = withSay(NAMES, approved.task);
+        expect(taskNow(first, onScreen)).toEqual(chosen.task);
+        // In the list of the card they all are.
+        expect(says(settledView(third, onScreen))).toEqual(['B', 'A', 'C']);
+      });
+
+      it('comes once the one that was used is not offered any more', () => {
+        const left = withSay(['A', 'C'], third.task);
+        expect(taskNow(left, onScreen)).toEqual(third.task);
+        // And then the other one does not take its place.
+        const state = { shown: third, used: chosen };
+        expect(taskNow(third, state)).toEqual(third.task);
+      });
+
+      it('takes what is new of the same sentence', () => {
+        const same = withSay(NAMES, { ...chosen.task, title: 'new' });
+        expect(taskNow(same, onScreen)).toEqual(same.task);
+      });
+    });
+
+    it('is the first one for who opens the conversation then', () => {
+      const view = settledView(chosen, { shown: null, used: null });
+      expect(says(view)).toEqual(['B', 'A']);
+    });
+
+    it('puts the sentences that are new after the ones that were there', () => {
+      const next = withSay(['C', 'B', 'A'], null);
+      const view = settledView(next, { shown: approved, used: null });
+      expect(says(view)).toEqual(['A', 'B', 'C']);
+    });
+
+    it('leaves another card, and a view without any, as they come', () => {
+      const other = { ...chosen, card: { ...chosen.card, id: 'other' } };
+      const next = { shown: approved, used: null };
+      expect(settledView(other, next)).toEqual(other);
+      expect(settledView(viewOf(), next)).toEqual(viewOf());
+    });
+
+    it('is known by the task that it took the place of', () => {
+      expect(isFitted(chosen, { es: 'B' })).toBe(true);
+      expect(isFitted(chosen, { es: 'A' })).toBe(false);
+      expect(isFitted(approved, { es: 'A' })).toBe(false);
+      expect(isFitted(viewOf({ task: null }), { es: 'A' })).toBe(false);
+      const without = viewOf({ task: taskOf('c', null, { insteadOf: 'a' }) });
+      expect(isFitted(without, undefined)).toBe(false);
+    });
+  });
+
+  it('counts the midnights between two moments', () => {
+    const at = (day, hour) => new Date(2026, 10, day, hour).getTime();
+    expect(daysBetween(at(20, 0), at(20, 23))).toBe(0);
+    expect(daysBetween(at(20, 23), at(21, 1))).toBe(1);
+    expect(daysBetween(at(20, 1), at(29, 23))).toBe(9);
+    // Over a change of hour.
+    expect(daysBetween(at(1, 0), at(2, 0))).toBe(1);
+    expect(daysBetween(at(1, 0), at(1, 23))).toBe(0);
   });
 
   describe('marks', () => {

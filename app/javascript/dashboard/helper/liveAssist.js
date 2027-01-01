@@ -42,13 +42,17 @@ export const nextOffset = (held, sample) =>
     ? sample
     : Math.max(held, sample);
 
+// A little less than the pulse of the page, or a pulse that comes some
+// milliseconds early would be missed.
+const SOON_GAP = 450;
+
 // Milliseconds between two questions. `silence` is the time since the last
 // answer: a service that is down, or that this browser may not ask, is asked
-// less and less.
-export const pollEvery = ({ isShown, silence }) => {
+// less and less. `isSoon`: it said that something new is about to be ready.
+export const pollEvery = ({ isShown, silence, isSoon = false }) => {
   if (silence > MINUTE) return 30 * SECOND;
   if (silence > 12 * SECOND || !isShown) return 5 * SECOND;
-  return 2 * SECOND;
+  return isSoon ? SOON_GAP : 2 * SECOND;
 };
 
 const isPerson = (person, me) =>
@@ -142,6 +146,47 @@ export const stepsNow = card => {
   return next ? [next] : [];
 };
 
+// Several sentences may be approved for the same moment, and the service puts
+// first the one that fits this customer. `insteadOf` is the key of the task that
+// was there before any of them, also when it changes a second time.
+const momentOf = ({ key, insteadOf }) => insteadOf ?? key;
+
+// One sentence in the place of another, and not something else to do.
+export const isSwap = (before, task) =>
+  !!before &&
+  !!task &&
+  before.key !== task.key &&
+  momentOf(before) === momentOf(task);
+
+// What was said is not offered again. Without a sentence it is only what to do.
+const isOffered = ({ card }, { say }) =>
+  !say || !card || card.say.some(({ text }) => text.es === say.es);
+
+// What is on the screen does not change places for that, and a task stays once
+// the agent has used it, for as long as it is offered. `shown` is the same view as
+// it was until now, and `used` the last one in which something was used.
+export const settledView = (view, { shown, used }) => {
+  const own = used && used.id === view.id ? used.task : null;
+  const isKept =
+    isSwap(own, view.task) &&
+    isOffered(view, own) &&
+    // Another one has come since.
+    !isSwap(own, shown?.task);
+  const task = isKept ? own : view.task;
+  if (!view.card || shown?.card?.id !== view.card.id) return { ...view, task };
+  const before = shown.card.say.map(({ text }) => text.es);
+  const placeOf = ({ text }) =>
+    before.includes(text.es) ? before.indexOf(text.es) : before.length;
+  const say = [...view.card.say].sort(
+    (one, other) => placeOf(one) - placeOf(other)
+  );
+  return { ...view, task, card: { ...view.card, say } };
+};
+
+// `text`: a sentence that is offered in that view, in all its languages.
+export const isFitted = ({ task }, text) =>
+  !!task?.insteadOf && !!task.say && task.say.es === text?.es;
+
 // The worst that happens to the customers of some clocks, and to how many of them.
 // Nothing (null, 0) while they all have time.
 export const urgentOf = clocks => {
@@ -216,6 +261,15 @@ export const situationOf = (
   if (!chat) return me.chats ? 'notYours' : 'onlyCalls';
   if (!chat.agent) return chat.status === 'pending' ? 'bot' : 'nobody';
   return 'chat';
+};
+
+// Midnights between two moments, where this page is: 1 is yesterday.
+export const daysBetween = (before, now) => {
+  const midnightOf = time => new Date(time).setHours(0, 0, 0, 0);
+  // The day of a change of hour does not have 24 of them.
+  return Math.round(
+    (midnightOf(now) - midnightOf(before)) / (24 * 60 * MINUTE)
+  );
 };
 
 // `units` has one text without a number, `now`, and three that take it.

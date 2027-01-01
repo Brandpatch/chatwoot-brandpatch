@@ -8,10 +8,11 @@ import { useJustMoved } from 'dashboard/composables/useJustMoved';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import { useLiveAssistClock } from 'dashboard/composables/useLiveAssistClock';
 import { useUnderMessages } from 'dashboard/composables/useMessagesBottom';
-import { isHelped, urgentOf } from 'dashboard/helper/liveAssist';
+import { isFitted, isHelped, urgentOf } from 'dashboard/helper/liveAssist';
 import { CLOCK_LOOKS, isOver } from 'dashboard/helper/liveAssistView';
 import Button from 'dashboard/components-next/button/Button.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
+import LiveAssistFitted from './LiveAssistFitted.vue';
 import LiveAssistMoreTime from './LiveAssistMoreTime.vue';
 import LiveAssistMoreTimeButton from './LiveAssistMoreTimeButton.vue';
 import LiveAssistOthers from './LiveAssistOthers.vue';
@@ -100,6 +101,9 @@ const say = computed(() => {
   if (isMoreTime && (isCall.value || clock.value.advice)) return '';
   return sentence(view.value, task.value.say);
 });
+const hasFitted = computed(
+  () => !!say.value && isFitted(view.value, task.value.say)
+);
 const means = computed(() => {
   const text = say.value && meaning(view.value, task.value.say);
   return text && t('LIVE_ASSIST.MEANS', { text });
@@ -226,6 +230,7 @@ if (!props.inWidget) useUnderMessages(row);
           :class="!isCall && (means ? 'line-clamp-1' : 'line-clamp-2')"
           :lang="say ? view.language : undefined"
         >
+          <LiveAssistFitted v-if="hasFitted" />
           {{ say || advice }}
         </p>
         <p
@@ -238,7 +243,12 @@ if (!props.inWidget) useUnderMessages(row);
           {{ means }}
         </p>
       </div>
-      <div v-if="hasHelp" class="flex items-center flex-shrink-0 gap-2 ms-auto">
+      <!-- With a longer sentence in the same place, the buttons do not move. -->
+      <div
+        v-if="hasHelp"
+        class="flex items-center flex-shrink-0 gap-2 ms-auto"
+        :class="{ 'self-end': hasFitted }"
+      >
         <Button
           v-if="task?.mark && say && !isCall"
           v-tooltip.top="t('LIVE_ASSIST.DONE')"

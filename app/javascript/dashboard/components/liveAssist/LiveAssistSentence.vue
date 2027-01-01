@@ -6,15 +6,17 @@ import { useI18n } from 'vue-i18n';
 import { useTimeoutFn } from '@vueuse/core';
 import { useLiveAssist } from 'dashboard/composables/useLiveAssist';
 import Button from 'dashboard/components-next/button/Button.vue';
+import LiveAssistFitted from './LiveAssistFitted.vue';
 import LiveAssistUseButton from './LiveAssistUseButton.vue';
 
 const props = defineProps({
   view: { type: Object, required: true },
   text: { type: Object, required: true },
+  isFitted: { type: Boolean, default: false },
 });
 
 const { t } = useI18n();
-const { copy, own, sentence, meaning } = useLiveAssist();
+const { use, copy, own, sentence, meaning } = useLiveAssist();
 
 const isCall = computed(() => props.view.kind === 'call');
 const say = computed(() => sentence(props.view, props.text));
@@ -45,6 +47,7 @@ const { start } = useTimeoutFn(
   { immediate: false }
 );
 const copySentence = async () => {
+  use(props.view);
   isCopied.value = await copy(say.value);
   start();
 };
@@ -59,6 +62,7 @@ const copySentence = async () => {
       class="flex-1 mb-0 text-sm break-words basis-40 text-n-slate-12"
       :lang="view.language"
     >
+      <LiveAssistFitted v-if="isFitted" />
       {{ say }}
       <span
         v-if="note"
