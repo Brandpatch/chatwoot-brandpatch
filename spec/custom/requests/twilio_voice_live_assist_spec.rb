@@ -44,8 +44,8 @@ RSpec.describe 'Custom Twilio voice webhook, live assistant', type: :request do
     expect(stream.to_h).to eq('url' => 'wss://voice.example.test/assist/stream', 'track' => 'both_tracks')
     expect(JSON.parse(Base64.urlsafe_decode64(token.split('.').first))).to eq(
       'account' => account.id, 'user' => agent.id, 'name' => agent.available_name, 'conversation' => conversation.display_id,
-      'inbox' => channel.inbox.id, 'call' => 'CAcustomer', 'leg' => 'CAleg', 'direction' => 'outgoing', 'language' => 'es',
-      'exp' => 5.minutes.from_now.to_i
+      'inbox' => channel.inbox.id, 'call' => 'CAcustomer', 'leg' => 'CAleg', 'direction' => 'outgoing', 'automatic' => nil,
+      'language' => 'es', 'exp' => 5.minutes.from_now.to_i
     )
     # Every tag is on a line of its own.
     expect(body.sub(%r{<Start>.*</Start>\s*}m, '')).to eq(usual_twiml)
@@ -53,7 +53,7 @@ RSpec.describe 'Custom Twilio voice webhook, live assistant', type: :request do
 
   it 'keeps the parameter under the 500 characters Twilio takes' do
     agent.update!(display_name: '𝐀' * 200) # four bytes each
-    call.update!(provider_call_id: "dialer-#{SecureRandom.uuid}")
+    call.update!(provider_call_id: "dialer-#{SecureRandom.uuid}", language: 'es')
     parameter = Nokogiri::XML(agent_leg(live_assist: '1', CallSid: "CA#{'f' * 32}")).at_xpath('//Parameter')
 
     expect(parameter['name'].size + parameter['value'].size).to be < 500

@@ -265,6 +265,23 @@ RSpec.describe 'Custom Twilio AI callback', type: :request do
     expect(response.body).to include('<Hangup')
   end
 
+  # An agent gets it as an incoming call, and nothing else of it says so any more.
+  it 'tells the live assistant that a machine dialled, also once an agent has the call' do
+    agent = create(:user, account: account, role: :agent)
+    create(:inbox_member, inbox: channel.inbox, user: agent)
+    account.enable_features!('live_assist_brandpatch', 'live_assist_calls_brandpatch')
+    allow(OnlineStatusTracker).to receive(:get_available_users).with(account.id).and_return(agent.id.to_s => 'online')
+    dial
+    webhook
+    expect(outbound).to be_ai_active
+    webhook(payload.except('AnsweredBy'), action: 'ai_return')
+    expect(outbound.reload).to have_attributes(direction: 'incoming', current_ring_agent_id: agent.id, ai_active?: false)
+
+    stream = Custom::LiveAssist::CallStream.new(call: outbound, identity: "agent-#{agent.id}-account-#{account.id}", leg_sid: 'CAleg')
+    token = with_modified_env(settings) { stream.attributes[:token] }
+    expect(JSON.parse(Base64.urlsafe_decode64(token.split('.').first))).to include('direction' => 'incoming', 'automatic' => true)
+  end
+
   it 'requires the original trial window when answering an outbound call' do
     policy = Custom::Voice::AiDropReturn
     issued = 2.minutes.ago.to_i
